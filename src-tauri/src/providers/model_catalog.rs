@@ -154,11 +154,7 @@ pub fn merge_catalog(
             }
             out.push(model);
         } else {
-            let proposal = if provider_id == "antigravity" {
-                model_proposals::antigravity_proposal(&discovered.value)
-            } else {
-                None
-            };
+            let proposal = model_proposals::proposal_for(provider_id, &discovered.value);
             out.push(ModelOption {
                 value: discovered.value.clone(),
                 label: if discovered.label.trim().is_empty() {
@@ -194,7 +190,9 @@ pub fn infer_rank(provider_id: &str, model_id: &str) -> Option<i64> {
         // Ranks for Antigravity live in `model_proposals` (one place, marked as proposal).
         "antigravity" => model_proposals::antigravity_proposal(model_id).and_then(|meta| meta.rank),
         "codex" => {
-            if id.contains("astra") {
+            if let Some(meta) = model_proposals::codex_proposal(model_id) {
+                meta.rank
+            } else if id.contains("astra") {
                 Some(4)
             } else if id.contains("sol") {
                 Some(3)
@@ -611,5 +609,31 @@ Available models:\n  - grok-4.7\n  - grok-4.7-build-fast\n  * grok-4.5 (default)
         assert_eq!(infer_rank("codex", "gpt-6.1-sol"), Some(3));
         assert_eq!(infer_rank("codex", "gpt-5.6-terra"), Some(2));
         assert_eq!(infer_rank("codex", "gpt-6-luna"), Some(1));
+        assert_eq!(infer_rank("codex", "gpt-6.2-sol"), Some(3));
+        assert_eq!(infer_rank("codex", "gpt-6.2-astra"), Some(4));
+        assert_eq!(infer_rank("codex", "gpt-6.1-terra"), Some(2));
+    }
+
+    #[test]
+    fn merge_codex_gives_proposals_and_keeps_hidden_ids_unavailable() {
+        let static_models = vec![ModelOption {
+            value: "gpt-5.6-sol".into(),
+            label: "GPT-5.6-Sol".into(),
+            rank: Some(3),
+            use_for: None,
+            relative_cost: Some(6.0),
+            available: true,
+        }];
+        let discovered = vec![DiscoveredModel {
+            value: "gpt-6.2-astra".into(),
+            label: "GPT-6.2-Astra".into(),
+        }];
+        let merged = merge_catalog(&static_models, &discovered, "codex");
+        let astra = merged.iter().find(|m| m.value == "gpt-6.2-astra").unwrap();
+        assert!(astra.available);
+        assert_eq!((astra.rank, astra.relative_cost), (Some(4), Some(12.0)));
+        assert!(astra.use_for.as_deref().unwrap().starts_with("Proposal:"));
+        let hidden = merged.iter().find(|m| m.value == "gpt-5.6-sol").unwrap();
+        assert!(!hidden.available);
     }
 }

@@ -11,6 +11,12 @@
 //!
 //! A static entry in `dynamic-providers/antigravity.json` always wins over
 //! anything proposed here (see `model_catalog::merge_catalog`).
+//!
+//! Codex: `gpt-6.2-sol`, `gpt-6.2-astra` and `gpt-6.1-terra` are listed by the
+//! CLI but have no static entry. Their numbers are a **PROPOSAL** (no official
+//! source): each mirrors its sibling model (`gpt-6.1-sol`, `gpt-6-astra`,
+//! `gpt-5.6-terra`). `gpt-5.6-sol` and `gpt-5.6-terra` are hidden by the codex
+//! CLI and stay shown as unavailable on purpose; they are not proposed here.
 
 /// What the catalog shows for a model it has no static entry for.
 #[derive(Debug, Clone, PartialEq)]
@@ -75,6 +81,38 @@ pub fn antigravity_proposal(model_id: &str) -> Option<ProposedMeta> {
     })
 }
 
+const CODEX_USE_ASTRA: &str =
+    "Proposal: only for a stated reason: the hardest open-ended problems.";
+const CODEX_USE_SOL: &str =
+    "Proposal: architecture across modules and tricky debugging a smaller model could not crack.";
+const CODEX_USE_TERRA: &str =
+    "Proposal: the default: driving a browser, reading text or pages, collecting data, normal coding and fixes.";
+
+/// PROPOSAL (no official source) for codex models the static catalog lacks.
+/// Exact ids only: other codex ids keep the name-based rank guess.
+pub fn codex_proposal(model_id: &str) -> Option<ProposedMeta> {
+    let (rank, cost, use_for) = match model_id.to_ascii_lowercase().as_str() {
+        "gpt-6.2-sol" => (3, 6.0, CODEX_USE_SOL),
+        "gpt-6.2-astra" => (4, 12.0, CODEX_USE_ASTRA),
+        "gpt-6.1-terra" => (2, 3.0, CODEX_USE_TERRA),
+        _ => return None,
+    };
+    Some(ProposedMeta {
+        rank: Some(rank),
+        relative_cost: Some(cost),
+        use_for: Some(use_for),
+    })
+}
+
+/// Proposal for any provider that has one.
+pub fn proposal_for(provider_id: &str, model_id: &str) -> Option<ProposedMeta> {
+    match provider_id {
+        "antigravity" => antigravity_proposal(model_id),
+        "codex" => codex_proposal(model_id),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,5 +161,26 @@ mod tests {
         assert_eq!(antigravity_proposal("gemini-pro-orchestrator"), None);
         assert_eq!(antigravity_proposal("gemini-5-whatever-high"), None);
         assert_eq!(antigravity_proposal("gemini-4-argon-low"), None);
+    }
+
+    #[test]
+    fn codex_proposals_mirror_their_siblings() {
+        let sol = codex_proposal("gpt-6.2-sol").unwrap();
+        assert_eq!((sol.rank, sol.relative_cost), (Some(3), Some(6.0)));
+        let astra = codex_proposal("gpt-6.2-astra").unwrap();
+        assert_eq!((astra.rank, astra.relative_cost), (Some(4), Some(12.0)));
+        let terra = codex_proposal("gpt-6.1-terra").unwrap();
+        assert_eq!((terra.rank, terra.relative_cost), (Some(2), Some(3.0)));
+        for meta in [sol, astra, terra] {
+            assert!(meta.use_for.unwrap().starts_with("Proposal:"));
+        }
+    }
+
+    #[test]
+    fn hidden_and_unknown_codex_models_get_no_proposal() {
+        assert_eq!(codex_proposal("gpt-5.6-sol"), None);
+        assert_eq!(codex_proposal("gpt-5.6-terra"), None);
+        assert_eq!(codex_proposal("gpt-9-whatever"), None);
+        assert_eq!(proposal_for("grok", "gpt-6.2-sol"), None);
     }
 }
