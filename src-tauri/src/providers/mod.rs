@@ -2,6 +2,7 @@ pub mod commands;
 pub mod crush;
 pub mod dynamic;
 pub mod model_catalog;
+pub mod model_proposals;
 pub mod registry;
 pub mod types;
 

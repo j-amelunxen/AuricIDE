@@ -6,6 +6,7 @@
 //! what is offered; a static entry the CLI no longer knows is kept with
 //! `available: false` so Settings can mark it without rewriting user policy.
 
+use super::model_proposals;
 use super::types::{ModelOption, ModelsDiscoveryConfig, ModelsDiscoveryFormat};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -153,6 +154,11 @@ pub fn merge_catalog(
             }
             out.push(model);
         } else {
+            let proposal = if provider_id == "antigravity" {
+                model_proposals::antigravity_proposal(&discovered.value)
+            } else {
+                None
+            };
             out.push(ModelOption {
                 value: discovered.value.clone(),
                 label: if discovered.label.trim().is_empty() {
@@ -161,8 +167,8 @@ pub fn merge_catalog(
                     discovered.label.clone()
                 },
                 rank: infer_rank(provider_id, &discovered.value),
-                use_for: None,
-                relative_cost: None,
+                use_for: proposal.as_ref().and_then(|p| p.use_for).map(String::from),
+                relative_cost: proposal.as_ref().and_then(|p| p.relative_cost),
                 available: true,
             });
         }
@@ -185,17 +191,8 @@ pub fn merge_catalog(
 pub fn infer_rank(provider_id: &str, model_id: &str) -> Option<i64> {
     let id = model_id.to_ascii_lowercase();
     match provider_id {
-        "antigravity" => {
-            if id.contains("argon") || id.contains("opus") {
-                Some(3)
-            } else if id.contains("sonnet") {
-                Some(2)
-            } else if id.contains("flash") || id.contains("gpt-oss") {
-                Some(1)
-            } else {
-                None
-            }
-        }
+        // Ranks for Antigravity live in `model_proposals` (one place, marked as proposal).
+        "antigravity" => model_proposals::antigravity_proposal(model_id).and_then(|meta| meta.rank),
         "codex" => {
             if id.contains("astra") {
                 Some(4)
@@ -473,12 +470,14 @@ mod tests {
     #[test]
     fn agy_tsv_parser_skips_fetch_banner() {
         let raw = "Fetching available models...\n\
-gemini-4-argon-high\tGemini 4 Argon (High)\n\
-gemini-3.8-flash-low\tGemini 3.8 Flash (Low)\n";
+gemini-4-neon-high\tGemini 4 Neon (High)\n\
+gemini-pro-orchestrator\tOrchestrator (Carbon)\n";
         let models = parse_tsv_id_label(raw);
         assert_eq!(models.len(), 2);
-        assert_eq!(models[0].value, "gemini-4-argon-high");
-        assert_eq!(models[0].label, "Gemini 4 Argon (High)");
+        assert_eq!(models[0].value, "gemini-4-neon-high");
+        assert_eq!(models[0].label, "Gemini 4 Neon (High)");
+        // Orchestrator ids differ from their labels; the id is what `--model` gets.
+        assert_eq!(models[1].value, "gemini-pro-orchestrator");
     }
 
     #[test]
@@ -511,44 +510,52 @@ Available models:\n  - grok-4.7\n  - grok-4.7-build-fast\n  * grok-4.5 (default)
             static_model("auto", None),
             static_model("gemini-3.1-pro-high", None),
             ModelOption {
-                value: "gemini-3.8-flash-high".into(),
-                label: "Gemini 3.8 Flash (High)".into(),
-                rank: Some(1),
-                use_for: Some("Fast coding.".into()),
-                relative_cost: Some(1.0),
+                value: "gemini-4-argon-low".into(),
+                label: "Gemini 4 Argon (Low)".into(),
+                rank: Some(2),
+                use_for: Some("Old.".into()),
+                relative_cost: Some(2.0),
+                available: true,
+            },
+            ModelOption {
+                value: "claude-opus-5-5-high".into(),
+                label: "Claude Opus 5.5 (High)".into(),
+                rank: Some(3),
+                use_for: Some("Static text wins.".into()),
+                relative_cost: Some(5.0),
                 available: true,
             },
         ];
         let discovered = vec![
             DiscoveredModel {
-                value: "gemini-4-argon-high".into(),
-                label: "Gemini 4 Argon (High)".into(),
+                value: "gemini-4-neon-high".into(),
+                label: "Gemini 4 Neon (High)".into(),
             },
             DiscoveredModel {
-                value: "gemini-3.8-flash-high".into(),
-                label: "Gemini 3.8 Flash (High)".into(),
+                value: "gemini-pro-orchestrator-neon".into(),
+                label: "Orchestrator (Neon)".into(),
+            },
+            DiscoveredModel {
+                value: "claude-opus-5-5-high".into(),
+                label: "Claude Opus 5.5 (High)".into(),
             },
         ];
         let merged = merge_catalog(&static_models, &discovered, "antigravity");
+        let find = |id: &str| merged.iter().find(|m| m.value == id).unwrap();
         assert_eq!(merged[0].value, "auto");
         assert!(merged[0].is_available());
-        let argon = merged
-            .iter()
-            .find(|m| m.value == "gemini-4-argon-high")
-            .unwrap();
-        assert!(argon.is_available());
-        assert_eq!(argon.rank, Some(3)); // inferred
-        let flash = merged
-            .iter()
-            .find(|m| m.value == "gemini-3.8-flash-high")
-            .unwrap();
-        assert_eq!(flash.rank, Some(1));
-        assert_eq!(flash.use_for.as_deref(), Some("Fast coding."));
-        let stale = merged
-            .iter()
-            .find(|m| m.value == "gemini-3.1-pro-high")
-            .unwrap();
-        assert!(!stale.is_available());
+        let neon = find("gemini-4-neon-high");
+        assert!(neon.is_available());
+        assert_eq!(neon.rank, Some(3)); // proposal
+        assert!(neon.use_for.as_deref().unwrap().starts_with("Proposal:"));
+        let orchestrator = find("gemini-pro-orchestrator-neon");
+        assert!(orchestrator.is_available());
+        assert_eq!(orchestrator.rank, None);
+        let opus = find("claude-opus-5-5-high");
+        assert_eq!(opus.use_for.as_deref(), Some("Static text wins."));
+        // Removed models stay visible but blocked, never offered as valid.
+        assert!(!find("gemini-4-argon-low").is_available());
+        assert!(!find("gemini-3.1-pro-high").is_available());
     }
 
     #[test]
@@ -556,8 +563,8 @@ Available models:\n  - grok-4.7\n  - grok-4.7-build-fast\n  * grok-4.5 (default)
         let models = vec![
             static_model("auto", None),
             ModelOption {
-                value: "gemini-4-argon-high".into(),
-                label: "Argon High".into(),
+                value: "gemini-4-neon-high".into(),
+                label: "Neon High".into(),
                 rank: Some(3),
                 available: true,
                 ..Default::default()
@@ -577,15 +584,25 @@ Available models:\n  - grok-4.7\n  - grok-4.7-build-fast\n  * grok-4.5 (default)
         )
         .unwrap_err();
         assert!(err.contains("no longer offered"), "{err}");
-        assert!(err.contains("gemini-4-argon-high"), "{err}");
+        assert!(err.contains("gemini-4-neon-high"), "{err}");
         refuse_unavailable_model(
             "Antigravity CLI",
             "antigravity",
-            "gemini-4-argon-high",
+            "gemini-4-neon-high",
             &models,
         )
         .unwrap();
         refuse_unavailable_model("Antigravity CLI", "antigravity", "auto", &models).unwrap();
+    }
+
+    #[test]
+    fn infer_rank_antigravity_families() {
+        assert_eq!(infer_rank("antigravity", "gemini-4-carbon-high"), Some(2));
+        assert_eq!(
+            infer_rank("antigravity", "gemini-pro-orchestrator-carbon"),
+            None
+        );
+        assert_eq!(infer_rank("antigravity", "gemini-4-argon-high"), None);
     }
 
     #[test]

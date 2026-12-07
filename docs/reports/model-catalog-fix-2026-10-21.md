@@ -118,3 +118,15 @@ Same question for removed Codex ids `gpt-5.5` / `gpt-5.4` / `gpt-5.4-mini` (no l
 
 - See “Assumptions” above.
 - Report also copied to the main checkout path required by the task.
+
+## Follow-up 2026-12-07 — Neon / Carbon / Hydrogen / Orchestrator
+
+`agy models` (1.5.5) now lists `gemini-4-{neon,carbon,hydrogen}-*`, three
+orchestrator ids (`gemini-pro-orchestrator[-neon|-argon]`, ids differ from
+their labels) and the Claude 5.5 ids. Argon (as a main model), 3.8 Flash and
+gpt-oss are gone. Discovery already refused them; what was stale was
+`infer_rank` and the machine-local static JSON. Sizes, costs and use-for text
+for models without a static entry now come from one file,
+`src-tauri/src/providers/model_proposals.rs`; every Gemini 4 value there is a
+**proposal**, not vendor data. Orchestrators stay unranked so no supervisor
+picks one as "smallest model". Static JSON entries still win over proposals.
