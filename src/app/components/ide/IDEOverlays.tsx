@@ -286,6 +286,7 @@ export function IDEOverlays({
           y={contextMenu.y}
           options={contextMenuOptions}
           onClose={() => setContextMenu(null)}
+          capturePreviewClicks
         />
       )}
       {newItemModal && (

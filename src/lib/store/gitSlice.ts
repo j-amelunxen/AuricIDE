@@ -58,6 +58,8 @@ export {
 };
 
 export const createGitSlice: StateCreator<StoreState, [], [], GitSlice> = (set, get) => {
+  // A slow discovery from an old workspace can finish after the next one opens.
+  let discoveryGeneration = 0;
   /**
    * Writes fetched statuses back, all repos in one store update, and only for
    * repos that are still discovered.
@@ -102,12 +104,14 @@ export const createGitSlice: StateCreator<StoreState, [], [], GitSlice> = (set, 
     },
 
     discoverAndRefreshGit: async (rootPath) => {
+      const request = ++discoveryGeneration;
       let repos: GitRepoRef[];
       try {
         repos = await discoverGitRepos(rootPath);
       } catch {
         repos = [];
       }
+      if (request !== discoveryGeneration) return;
 
       const currentActive = get().activeRepoPath;
       const activeRepoPath =
@@ -127,12 +131,18 @@ export const createGitSlice: StateCreator<StoreState, [], [], GitSlice> = (set, 
         };
       });
 
-      writeRepoStatuses(await fetchAll(get().repos));
+      const statuses = await fetchAll(repos);
+      if (request !== discoveryGeneration) return;
+      writeRepoStatuses(statuses);
       await get().refreshAgentWorktrees();
     },
 
     refreshGitStatus: async () => {
-      writeRepoStatuses(await fetchAll(get().repos));
+      const request = discoveryGeneration;
+      const { repos } = get();
+      const statuses = await fetchAll(repos);
+      if (request !== discoveryGeneration || repos !== get().repos) return;
+      writeRepoStatuses(statuses);
       await get().refreshAgentWorktrees();
     },
 
@@ -252,7 +262,8 @@ export const createGitSlice: StateCreator<StoreState, [], [], GitSlice> = (set, 
     clearCommitFocusRequest: (nonce) =>
       set((s) => (s.commitFocusRequest?.nonce === nonce ? { commitFocusRequest: null } : s)),
 
-    resetGitInMemory: () =>
+    resetGitInMemory: () => {
+      discoveryGeneration += 1;
       set({
         diffByTabId: {},
         repos: [],
@@ -260,9 +271,11 @@ export const createGitSlice: StateCreator<StoreState, [], [], GitSlice> = (set, 
         activeRepoPath: null,
         agentWorktrees: [],
         ...EMPTY_REVIEW_STATE,
-      }),
+      });
+    },
 
     refreshAgentWorktrees: async () => {
+      const request = discoveryGeneration;
       const { repos } = get();
       const listed = await Promise.all(
         repos.map(async (ref) => {
@@ -273,6 +286,7 @@ export const createGitSlice: StateCreator<StoreState, [], [], GitSlice> = (set, 
           }
         })
       );
+      if (request !== discoveryGeneration || repos !== get().repos) return;
       const seen = new Set<string>();
       const agentWorktrees: GitWorktree[] = [];
       for (const tree of listed.flat()) {

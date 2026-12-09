@@ -152,6 +152,8 @@ export interface GitNameStatus {
 
 export interface BlameHunk {
   oid: string;
+  /** Repository-relative name of the file at the blamed commit. */
+  sourcePath?: string;
   author: string;
   timestamp: string;
   summary: string;

@@ -1,4 +1,6 @@
-use crate::commands::fs_commands::{list_all_files_impl, move_path};
+use crate::commands::fs_commands::{
+    list_all_files_impl, move_path, read_directory_with_recent_dates,
+};
 use crate::commands::fs_utils::{
     birth_time_of_file, ensure_scratch_dir, is_atomic_write_temp, read_directory_dated_by,
     read_directory_impl, should_filter_watcher_path, walk_files_with_birth_time,
@@ -15,6 +17,37 @@ fn folder_dates(entries: &[FileEntry]) -> Vec<(String, Option<i64>)> {
         .filter(|e| e.is_directory)
         .map(|e| (e.name.clone(), e.newest_file_created_at))
         .collect()
+}
+
+#[test]
+fn the_initial_listing_never_walks_descendants_and_uses_any_ready_dates() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().to_str().unwrap();
+    let docs = dir.path().join("docs");
+    fs::create_dir(&docs).unwrap();
+    let note = docs.join("note.md");
+    fs::write(&note, "new note").unwrap();
+    let recent = recent_creations::RecentCreations::default();
+
+    let cached_only = || {
+        read_directory_with_recent_dates(root, &recent, true, |_| {
+            panic!("the first listing must not scan a cold tree")
+        })
+        .unwrap()
+    };
+    assert_eq!(folder_dates(&cached_only()), vec![("docs".into(), None)]);
+    let walked = read_directory_with_recent_dates(root, &recent, false, |_| {
+        HashMap::from([("docs".into(), 1_700_000_000_000)])
+    })
+    .unwrap();
+    let expected = vec![("docs".into(), Some(1_700_000_000_000))];
+    assert_eq!(folder_dates(&walked), expected);
+
+    recent.seed_root(
+        root,
+        &[(note.to_string_lossy().into_owned(), 1_700_000_000_000)],
+    );
+    assert_eq!(folder_dates(&cached_only()), expected);
 }
 
 #[test]

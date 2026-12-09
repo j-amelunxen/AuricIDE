@@ -252,6 +252,40 @@ fn git_blame_groups_consecutive_lines_from_the_same_commit() {
 }
 
 #[test]
+fn git_blame_revision_diff_uses_the_filename_at_the_commit() {
+    let dir = init_test_repo();
+    let repo_path = dir.path().to_str().unwrap();
+    commit_file(
+        &dir,
+        "original.txt",
+        "a line from the original file\n",
+        "first",
+    );
+    fs::rename(
+        dir.path().join("original.txt"),
+        dir.path().join("renamed.txt"),
+    )
+    .unwrap();
+    commit_file(
+        &dir,
+        "renamed.txt",
+        "a line from the original file\n",
+        "rename",
+    );
+
+    let hunks = git_blame_impl(repo_path, "renamed.txt").unwrap();
+    let [hunk] = hunks.as_slice() else {
+        panic!("expected one blame hunk, got {hunks:?}");
+    };
+    assert_eq!(hunk.summary, "first");
+    let wire = serde_json::to_value(hunk).unwrap();
+    let source_path = wire["sourcePath"].as_str().unwrap_or("renamed.txt");
+    let patch = git_diff_commit_impl(repo_path, &hunk.oid, source_path).unwrap();
+    assert!(patch.contains("+a line from the original file"), "{patch}");
+    assert_eq!(source_path, "original.txt");
+}
+
+#[test]
 fn git_blame_is_empty_for_non_repo() {
     let plain = TempDir::new().unwrap();
     fs::write(plain.path().join("file.txt"), "x\n").unwrap();

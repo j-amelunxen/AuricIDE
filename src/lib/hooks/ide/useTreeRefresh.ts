@@ -5,7 +5,12 @@ import { useStore } from '@/lib/store';
 import { collectLoadedDirs, findNodeByPath } from '@/lib/store/fileTreeSlice';
 import { readDirectory, listAllFiles, type FileEntry } from '@/lib/tauri/fs';
 import { resolveGitStatusForPath } from '@/lib/git/resolveGitStatus';
-import { buildNodes, restampGitStatus, sameEntryPaths } from '@/lib/explorer/treeRefresh';
+import {
+  applyFolderDates,
+  buildNodes,
+  restampGitStatus,
+  sameEntryPaths,
+} from '@/lib/explorer/treeRefresh';
 import { createCoalescingRunner } from '@/lib/ide/coalescingRunner';
 import type { TreeChangeSummary } from '@/lib/ide/fsEventRouter';
 import { perfBreadcrumbs } from '@/lib/perf/freezeProbe';
@@ -67,6 +72,7 @@ export function useTreeRefresh(
   state: IDEState,
   confirm: (options: { title: string; message: string; confirmLabel?: string }) => Promise<boolean>
 ) {
+  const rootRefresh = useRef(0);
   const confirmLeaveUnsavedPm = useCallback(async (): Promise<boolean> => {
     if (!useStore.getState().pmDirty) return true;
     const go = await confirm(DISCARD_UNSAVED_PM);
@@ -82,7 +88,12 @@ export function useTreeRefresh(
   }, [confirmLeaveUnsavedPm]);
 
   const refreshProjectIndexes = useCallback(
-    async (rootPath: string, scope: IndexScope): Promise<void> => {
+    async (
+      rootPath: string,
+      scope: IndexScope,
+      isCurrent: () => boolean,
+      onGitReady?: () => void
+    ): Promise<void> => {
       const store = useStore.getState();
       const gitRefresh = perfBreadcrumbs
         .span(
@@ -91,7 +102,11 @@ export function useTreeRefresh(
             scope.discoverRepos ? store.discoverAndRefreshGit(rootPath) : store.refreshGitStatus(),
           () => gitStatusCounts(useStore.getState().repoStates)
         )
-        .then(refreshMergeStates);
+        .then(() => {
+          if (!isCurrent()) return;
+          onGitReady?.();
+          return refreshMergeStates();
+        });
       // The project-wide file list only changes when paths appear or vanish;
       // walking it again for a content write is the most expensive no-op here.
       const fileList = scope.listFiles
@@ -101,12 +116,13 @@ export function useTreeRefresh(
               () => listAllFiles(rootPath),
               (files) => ({ paths: files.length })
             )
-            .catch(() => null)
-        : Promise.resolve(null);
-      const [, allFiles] = await Promise.all([gitRefresh.catch(() => undefined), fileList]);
-      if (allFiles) {
-        await perfBreadcrumbs.span('set-all-files', async () => state.setAllFiles(allFiles));
-      }
+            .then((files) => {
+              if (!isCurrent()) return;
+              return perfBreadcrumbs.span('set-all-files', async () => state.setAllFiles(files));
+            })
+            .catch(() => undefined)
+        : Promise.resolve();
+      await Promise.all([gitRefresh.catch(() => undefined), fileList]);
     },
     [state]
   );
@@ -129,14 +145,43 @@ export function useTreeRefresh(
       if (!path) return;
 
       if (!dir || isRoot || dir === state.rootPath) {
-        const [entries] = await Promise.all([
-          readDirectory(path),
-          refreshProjectIndexes(path, FULL),
-        ]);
-        applyRootEntries(entries);
+        const request = ++rootRefresh.current;
+        const isCurrent = () =>
+          rootRefresh.current === request && useStore.getState().rootPath === path;
+        const opening = !!isRoot && useStore.getState().fileTree.length === 0;
+        const listing = perfBreadcrumbs.span(
+          'read-explorer-root',
+          () =>
+            opening ? readDirectory(path, { cachedFolderDatesOnly: true }) : readDirectory(path),
+          (entries) => ({ entries: entries.length })
+        );
+        const indexes = refreshProjectIndexes(path, FULL, isCurrent, () => {
+          const tree = useStore.getState().fileTree;
+          const stamped = restampGitStatus(tree, badgeResolver());
+          if (stamped !== tree) state.setFileTree(stamped);
+        });
+        // A ready listing is usable before Git discovery and indexing finish.
+        // Reconcile Git badges against the live tree so expansions survive.
+        const entries = await listing;
+        if (isCurrent()) applyRootEntries(entries);
+        const folderDates =
+          opening && isCurrent() && entries.some((entry) => entry.isDirectory)
+            ? perfBreadcrumbs
+                .span('read-explorer-folder-dates', () => readDirectory(path))
+                .then((datedEntries) => {
+                  if (!isCurrent()) return;
+                  const tree = useStore.getState().fileTree;
+                  const dated = applyFolderDates(tree, datedEntries);
+                  if (dated !== tree) state.setFileTree(dated);
+                })
+                .catch(() => undefined)
+            : Promise.resolve();
+        await Promise.all([indexes, folderDates]);
         return entries;
       } else {
+        const root = useStore.getState().rootPath;
         const entries = await readDirectory(path);
+        if (root !== useStore.getState().rootPath) return entries;
         const existing = findNodeByPath(useStore.getState().fileTree ?? [], path)?.children ?? [];
         const { nodes, changed } = buildNodes(entries, existing, badgeResolver());
         if (changed) state.setDirectoryChildren(path, nodes);
@@ -150,6 +195,7 @@ export function useTreeRefresh(
   const refreshChangedDirs = async ({ dirs, summary }: TreeChange): Promise<void> => {
     const rootPath = state.rootPath;
     if (!rootPath) return;
+    const isCurrent = () => useStore.getState().rootPath === rootPath;
 
     const touchesRoot = dirs.includes(rootPath);
     perfBreadcrumbs.add('fs-flush', { dirs: dirs.length, root: touchesRoot, ...summary });
@@ -157,27 +203,31 @@ export function useTreeRefresh(
     if (touchesRoot) {
       await perfBreadcrumbs.span('root-refresh', async () => {
         const entries = await readDirectory(rootPath);
+        if (!isCurrent()) return;
         // Repos are rediscovered only when the root's own entries changed —
         // saving `.gitignore` in place does not add or remove a repository.
         const rootChanged = !sameEntryPaths(entries, useStore.getState().fileTree ?? []);
-        await refreshProjectIndexes(rootPath, {
-          discoverRepos: summary.structural && rootChanged,
-          listFiles: summary.structural,
-        });
-        applyRootEntries(entries);
+        await refreshProjectIndexes(
+          rootPath,
+          { discoverRepos: summary.structural && rootChanged, listFiles: summary.structural },
+          isCurrent
+        );
+        if (isCurrent()) applyRootEntries(entries);
       });
     } else {
-      await refreshProjectIndexes(rootPath, {
-        discoverRepos: false,
-        listFiles: summary.structural,
-      });
+      await refreshProjectIndexes(
+        rootPath,
+        { discoverRepos: false, listFiles: summary.structural },
+        isCurrent
+      );
     }
 
+    if (!isCurrent()) return;
     const loaded = collectLoadedDirs(useStore.getState().fileTree ?? []);
     const targets = dirs.filter((dir) => dir !== rootPath && loaded.has(dir));
     await Promise.all(targets.map((dir) => handleRefresh(dir).catch(() => undefined)));
 
-    if (summary.ignoreRulesChanged) {
+    if (summary.ignoreRulesChanged && isCurrent()) {
       const tree = useStore.getState().fileTree ?? [];
       const restamped = restampGitStatus(tree, badgeResolver());
       if (restamped !== tree) state.setFileTree(restamped);

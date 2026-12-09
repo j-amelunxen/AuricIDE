@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockEditorState = vi.hoisted(() => ({
@@ -29,6 +29,16 @@ vi.mock('@/lib/nlp/deepHighlightExtension', () => ({
 
 vi.mock('@/lib/editor/mermaidWidgetExtension', () => ({
   mermaidWidgetExtension: [],
+}));
+
+vi.mock('@/lib/editor/markdownTableWidgetExtension', () => ({
+  markdownTableWidgetExtension: [],
+}));
+
+vi.mock('@/lib/editor/markdownLinkExtension', () => ({
+  markdownLinkExtension: [],
+  openMarkdownLink: () => false,
+  openMarkdownPathFacet: { of: () => [] },
 }));
 
 vi.mock('@/lib/store/devSubscriptionMonitor', () => ({
@@ -142,9 +152,11 @@ vi.mock('@/lib/editor/yamlLintExtension', () => ({
 }));
 
 const mockGetGitDiff = vi.hoisted(() => vi.fn().mockResolvedValue(''));
+const mockGetGitDiffCommit = vi.hoisted(() => vi.fn().mockResolvedValue('revision patch'));
 const mockGitBlame = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 vi.mock('@/lib/tauri/git', () => ({
   getGitDiff: mockGetGitDiff,
+  getGitDiffCommit: mockGetGitDiffCommit,
   gitBlame: mockGitBlame,
 }));
 
@@ -164,10 +176,11 @@ vi.mock('@/lib/editor/gitGutterExtension', () => ({
 
 const mockBlameGutterReconfigure = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/editor/blameGutterExtension', () => ({
-  createBlameGutter: (hunks: unknown[]) => {
-    mockBlameGutterReconfigure(hunks);
+  createBlameGutter: (hunks: unknown[], onHunkClick: (hunk: unknown) => void) => {
+    mockBlameGutterReconfigure(hunks, onHunkClick);
     return ['blame-gutter-ext', hunks];
   },
+  hunkContainingLine: (hunks: unknown[], line: number) => (line === 1 ? (hunks[0] ?? null) : null),
 }));
 
 const ROOT_REPO = { path: '/proj', relativePath: '', name: 'proj', kind: 'root' as const };
@@ -180,6 +193,12 @@ const mockStoreState = vi.hoisted(() => ({
   blameByPath: {} as Record<string, unknown[]>,
   loadBlame: vi.fn(async () => {}),
   toggleBlame: vi.fn(),
+  setDiffTab: vi.fn(),
+  openTab: vi.fn(),
+  showToast: vi.fn(),
+  overlayStack: { layers: [] },
+  pushOverlay: vi.fn(),
+  removeOverlay: vi.fn(),
 }));
 
 vi.mock('@/lib/store', () => {
@@ -198,6 +217,12 @@ vi.mock('@/lib/store', () => {
     blameByPath: mockStoreState.blameByPath,
     loadBlame: mockStoreState.loadBlame,
     toggleBlame: mockStoreState.toggleBlame,
+    setDiffTab: mockStoreState.setDiffTab,
+    openTab: mockStoreState.openTab,
+    showToast: mockStoreState.showToast,
+    overlayStack: mockStoreState.overlayStack,
+    pushOverlay: mockStoreState.pushOverlay,
+    removeOverlay: mockStoreState.removeOverlay,
   });
   return {
     useStore: Object.assign(
@@ -215,8 +240,10 @@ vi.mock('@codemirror/view', () => {
   class MockEditorView {
     dom: HTMLDivElement;
     state = {
-      doc: { toString: () => 'mock content', length: 12 },
+      doc: { toString: () => 'mock content', length: 12, lineAt: () => ({ number: 1 }) },
+      selection: { main: { head: 0 } },
     };
+    coordsAtPos = () => ({ left: 15, bottom: 20 });
 
     static updateListener = {
       of: (fn: (u: unknown) => void) => {
@@ -548,6 +575,26 @@ describe('MarkdownEditor', () => {
       expect(screen.getByTestId('blame-toggle')).toBeInTheDocument();
     });
 
+    it('toggles blame from the editor context menu', () => {
+      mockStoreState.repos = [ROOT_REPO];
+      render(<MarkdownEditor content="# Hello" filePath="/proj/note.md" />);
+      fireEvent.contextMenu(screen.getByTestId('markdown-editor'), { clientX: 60, clientY: 30 });
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Blame' }));
+      expect(mockStoreState.toggleBlame).toHaveBeenCalledOnce();
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it('dismisses the editor context menu on an outside click', () => {
+      mockStoreState.repos = [ROOT_REPO];
+      render(<MarkdownEditor content="# Hello" filePath="/proj/note.md" />);
+      const editor = screen.getByTestId('markdown-editor');
+      fireEvent.contextMenu(editor, { clientX: 60, clientY: 30 });
+      expect(screen.getByRole('menu')).toBeInTheDocument();
+      fireEvent.click(editor);
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+      expect(mockStoreState.toggleBlame).not.toHaveBeenCalled();
+    });
+
     it('hides the blame toggle without a project', () => {
       render(<MarkdownEditor content="# Hello" filePath="/proj/note.md" onChange={vi.fn()} />);
       expect(screen.queryByTestId('blame-toggle')).not.toBeInTheDocument();
@@ -583,6 +630,39 @@ describe('MarkdownEditor', () => {
 
       await vi.waitFor(() => {
         expect(mockStoreState.loadBlame).toHaveBeenCalledWith('/proj', 'note.md');
+      });
+    });
+
+    it('opens the diff for the historical filename when blame crosses a rename', async () => {
+      mockStoreState.repos = [ROOT_REPO];
+      mockStoreState.blameVisible = true;
+      render(<MarkdownEditor content="# Hello" filePath="/proj/docs/note.md" />);
+      const onHunkClick = mockBlameGutterReconfigure.mock.lastCall?.[1];
+      expect(onHunkClick).toBeTypeOf('function');
+      onHunkClick({ oid: 'abc1234', summary: 'write the note', sourcePath: 'note.md' });
+      await waitFor(() => {
+        expect(mockGetGitDiffCommit).toHaveBeenCalledWith('/proj', 'abc1234', 'note.md');
+        expect(mockStoreState.setDiffTab).toHaveBeenCalledWith(
+          'diff:rev:abc1234:/proj:note.md',
+          expect.objectContaining({ filePath: 'note.md', patch: 'revision patch' })
+        );
+        expect(mockStoreState.openTab).toHaveBeenCalledWith(
+          expect.objectContaining({ id: 'diff:rev:abc1234:/proj:note.md' })
+        );
+      });
+    });
+
+    it('opens the cursor line revision from the keyboard context menu', async () => {
+      mockStoreState.repos = [ROOT_REPO];
+      mockStoreState.blameVisible = true;
+      mockStoreState.blameByPath = {
+        '/proj/note.md': [{ oid: 'abc1234', summary: 'write the note' }],
+      };
+      render(<MarkdownEditor content="# Hello" filePath="/proj/note.md" />);
+      fireEvent.keyDown(screen.getByTestId('cm-editor'), { key: 'F10', shiftKey: true });
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Open Blamed Revision' }));
+      await waitFor(() => {
+        expect(mockGetGitDiffCommit).toHaveBeenCalledWith('/proj', 'abc1234', 'note.md');
       });
     });
   });

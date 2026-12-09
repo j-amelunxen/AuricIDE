@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { MarkdownPreview } from './MarkdownPreview';
 
@@ -36,6 +36,34 @@ describe('MarkdownPreview', () => {
   it('renders the markdown-preview test id', () => {
     render(<MarkdownPreview content="hello" />);
     expect(screen.getByTestId('markdown-preview')).toBeInTheDocument();
+  });
+
+  it('keeps prose in a reading column and puts wide tables in their own scroll region', () => {
+    render(
+      <MarkdownPreview
+        content={'# Architecture\n\n| Part | Purpose |\n| --- | --- |\n| API | Calls |'}
+      />
+    );
+
+    expect(screen.getByRole('heading', { name: 'Architecture' }).closest('article')).toBeTruthy();
+    const region = screen.getByRole('region', { name: 'Markdown table' });
+    expect(region).toHaveAttribute('tabindex', '0');
+    expect(region.querySelector('th[scope="col"]')).toHaveTextContent('Part');
+  });
+
+  it('passes a relative file link to the editor and prevents webview navigation when handled', () => {
+    const onLinkClick = vi.fn(() => true);
+    render(
+      <MarkdownPreview
+        content="[Architecture overview](explanation/architecture-overview.md)"
+        onLinkClick={onLinkClick}
+      />
+    );
+
+    expect(fireEvent.click(screen.getByRole('link', { name: 'Architecture overview' }))).toBe(
+      false
+    );
+    expect(onLinkClick).toHaveBeenCalledExactlyOnceWith('explanation/architecture-overview.md');
   });
 
   it('renders flowchart mermaid blocks with the real mermaid renderer', () => {

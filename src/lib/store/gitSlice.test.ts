@@ -152,6 +152,24 @@ describe('gitSlice', () => {
   });
 
   describe('discoverAndRefreshGit', () => {
+    it('does not publish an in-flight discovery after a project switch', async () => {
+      const { discoverGitRepos } = await import('../tauri/git');
+      let finishDiscovery = () => {};
+      vi.mocked(discoverGitRepos).mockImplementationOnce(
+        () => new Promise((resolve) => (finishDiscovery = () => resolve([repoRoot])))
+      );
+
+      const slow = store.getState().discoverAndRefreshGit('/w');
+      store.getState().resetGitInMemory();
+      const other = { ...repoRoot, path: '/other', name: 'other' };
+      vi.mocked(discoverGitRepos).mockResolvedValueOnce([other]);
+      await store.getState().discoverAndRefreshGit('/other');
+      finishDiscovery();
+      await slow;
+
+      expect(store.getState().repos).toEqual([other]);
+      expect(store.getState().repoStates[repoRoot.path]).toBeUndefined();
+    });
     it('discovers repos and refreshes status + branch for each', async () => {
       const { discoverGitRepos } = await import('../tauri/git');
       vi.mocked(discoverGitRepos).mockResolvedValue([repoRoot, repoApi]);

@@ -28,6 +28,7 @@ describe('app config', () => {
     setAppConfigValue('markdownLintEnabled', false);
     setAppConfigValue('formatOnSave', false);
     setAppConfigValue('formatOnBlur', true);
+    setAppConfigValue('explorerFontSize', 18);
     setAppConfigValue('cliUsageLimits', true);
     setAppConfigValue('agentTerminalFontSize', 16);
     setAppConfigValue('agentConsoleAutoOpen', true);
@@ -43,6 +44,7 @@ describe('app config', () => {
       markdownLintEnabled: false,
       formatOnSave: false,
       formatOnBlur: true,
+      explorerFontSize: 18,
       cliUsageLimits: true,
       agentTerminalFontSize: 16,
       agentConsoleAutoOpen: true,

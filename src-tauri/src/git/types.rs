@@ -54,6 +54,7 @@ pub struct GitNameStatus {
 #[serde(rename_all = "camelCase")]
 pub struct BlameHunk {
     pub oid: String,
+    pub source_path: String,
     pub author: String,
     pub timestamp: String,
     pub summary: String,

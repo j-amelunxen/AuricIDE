@@ -44,6 +44,7 @@ vi.mock('@/lib/editor/auricTheme', () => ({ auricTheme: [], auricHighlightStyle:
 vi.mock('@/lib/editor/nlpHighlightExtension', () => ({ nlpHighlightExtension: [] }));
 vi.mock('@/lib/nlp/deepHighlightExtension', () => ({ deepHighlightExtension: [] }));
 vi.mock('@/lib/editor/mermaidWidgetExtension', () => ({ mermaidWidgetExtension: [] }));
+vi.mock('@/lib/editor/markdownTableWidgetExtension', () => ({ markdownTableWidgetExtension: [] }));
 vi.mock('@/lib/editor/wikiLinkExtension', () => ({ wikiLinkExtension: [] }));
 vi.mock('@/lib/editor/wikiLinkBrokenExtension', () => ({
   brokenLinksSetFacet: { of: () => [] },

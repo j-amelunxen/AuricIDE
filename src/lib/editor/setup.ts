@@ -24,6 +24,7 @@ import { auricHighlightStyle, auricTheme } from '@/lib/editor/auricTheme';
 import { nlpHighlightExtension } from '@/lib/editor/nlpHighlightExtension';
 import { deepHighlightExtension } from '@/lib/nlp/deepHighlightExtension';
 import { mermaidWidgetExtension } from '@/lib/editor/mermaidWidgetExtension';
+import { markdownTableWidgetExtension } from '@/lib/editor/markdownTableWidgetExtension';
 import { wikiLinkExtension } from '@/lib/editor/wikiLinkExtension';
 import { brokenLinksSetFacet, wikiLinkBrokenExtension } from '@/lib/editor/wikiLinkBrokenExtension';
 import { markdownFoldExtension } from '@/lib/editor/markdownFoldExtension';
@@ -68,6 +69,8 @@ export type EditorCompartments = Record<string, Compartment>;
 const shellLanguage = StreamLanguage.define(shell);
 const dockerfileLanguage = StreamLanguage.define(dockerFile);
 const groovyLanguage = StreamLanguage.define(groovy);
+
+export const markdownBlockWidgets = [...mermaidWidgetExtension, markdownTableWidgetExtension];
 
 export function getLanguageExtension(path?: string) {
   if (!path) return markdown({ base: markdownLanguage, codeLanguages: languages });
@@ -212,7 +215,7 @@ export function createEditorState({
     compartments.language.of(getLanguageExtension(filePath)),
     compartments.nlp.of(isMarkdown ? nlpHighlightExtension : []),
     compartments.deepNlp.of(isMarkdown && store.enableDeepNlp ? deepHighlightExtension : []),
-    compartments.mermaid.of(isMarkdown ? mermaidWidgetExtension : []),
+    compartments.mermaid.of(isMarkdown ? markdownBlockWidgets : []),
     compartments.wikiLink.of(isMarkdown ? wikiLinkExtension : []),
     compartments.brokenLinks.of(
       isMarkdown ? [...wikiLinkBrokenExtension, brokenLinksSetFacet.of(new Set())] : []

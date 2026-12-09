@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ContextMenu } from './ContextMenu';
@@ -82,6 +82,28 @@ describe('ContextMenu', () => {
 
     await user.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('captures outside preview clicks even when the target stops propagation', () => {
+    const onClose = vi.fn();
+    const onOutsideClick = vi.fn();
+    render(
+      <>
+        <button
+          onClick={(event) => {
+            event.stopPropagation();
+            onOutsideClick();
+          }}
+        >
+          Other file
+        </button>
+        <ContextMenu x={0} y={0} options={options} onClose={onClose} capturePreviewClicks />
+      </>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Other file' }));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onOutsideClick).toHaveBeenCalledOnce();
   });
 
   it('renders a custom leading node in place of the icon glyph', () => {

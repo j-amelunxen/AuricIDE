@@ -71,6 +71,25 @@ export function restampGitStatus(nodes: FileNode[], resolve: ResolveBadge): File
   return changed ? next : nodes;
 }
 
+/** Enriches the visible root after a cold read without replaying an older listing. */
+export function applyFolderDates(nodes: FileNode[], datedEntries: FileEntry[]): FileNode[] {
+  const dates = new Map(datedEntries.map((entry) => [entry.path, entry.newestFileCreatedAt]));
+  let changed = false;
+  const next = nodes.map((node) => {
+    const newestFileCreatedAt = dates.get(node.path);
+    if (
+      !node.isDirectory ||
+      newestFileCreatedAt === undefined ||
+      newestFileCreatedAt <= (node.newestFileCreatedAt ?? 0)
+    ) {
+      return node;
+    }
+    changed = true;
+    return { ...node, newestFileCreatedAt };
+  });
+  return changed ? next : nodes;
+}
+
 /** True when a listing holds exactly the paths the tree already shows. */
 export function sameEntryPaths(entries: readonly FileEntry[], nodes: readonly FileNode[]): boolean {
   if (entries.length !== nodes.length) return false;

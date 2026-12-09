@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "id": "system.ui",
   "title": "AuricIDE UI (Next.js)",
-  "description": "The Next.js frontend in src/app: the main page and its three hooks, the IDE shell that mounts panels and overlays, the tab viewers with the CodeMirror editor, and the feature areas for agents, PM, git and notifications. All of it reads and writes the Zustand store and reaches Rust through the IPC wrappers.",
+  "description": "The Next.js frontend in src/app: the main page and its three hooks, the IDE shell that mounts panels and overlays, the tab viewers with the CodeMirror editor, and the feature areas for agents, PM, git and notifications. The Explorer publishes immediate root entries and adds Git metadata and descendant creation dates as they become available. All of it reads and writes the Zustand store and reaches Rust through the IPC wrappers.",
   "nodes": [
     {
       "id": "page",
@@ -90,7 +90,7 @@
       "metrics": [
         {
           "label": "source files",
-          "value": "29"
+          "value": "33"
         }
       ],
       "position": [0, -16.7, 0]

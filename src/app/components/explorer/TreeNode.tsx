@@ -88,7 +88,7 @@ export const TreeNode = memo(function TreeNode({
               ? 'Contains a file created in the last 5 minutes'
               : undefined
       }
-      className={`flex w-full select-none items-center gap-1 py-0.5 text-left text-xs transition-[background-color,box-shadow,opacity,color] duration-150 ease-out hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary ${
+      className={`flex w-full select-none items-center gap-1 py-0.5 text-left leading-[1.33333] transition-[background-color,box-shadow,opacity,color] duration-150 ease-out hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary ${
         dropState
           ? dropState === 'valid'
             ? 'bg-primary/20 ring-2 ring-inset ring-primary/60 text-foreground'

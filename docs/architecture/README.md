@@ -161,6 +161,11 @@ link and heading parsing live in `lib/markdown`, with `LinkIndexEntry` in
 and actions; parsing, graph and refactoring code import the contracts directly
 without loading store modules to describe their inputs.
 
+When a project opens, the Explorer publishes the immediate root entries using
+any available cached folder dates. Repository discovery and folder birth-time
+lookup enrich the loaded rows separately, so the first listing remains usable
+when the Git state and the recent-creation cache are cold.
+
 ### 2.2 Rust backend
 
 **Shared foundations** — `json_store.rs`, `file_lock.rs`, `project_path.rs`, and
@@ -308,6 +313,8 @@ Depends on: project DB (`better-sqlite3`), notifications DB, control socket clie
 commit, push, blame, branches, graph, merge, worktrees), `ignored_repos.rs`, `src/lib/git`.
 All git behaviour is in Rust; `lib.rs` only registers it. Depends on: ignored_repos,
 machine (executable resolution), skip_recent_walk_dir and video_import.
+Blame hunks carry the path in the attributed revision. The editor uses it to
+open the file diff for commits that predate a rename.
 
 **Notifications, schedules, inbox, missions** — `notifications/`, `schedules/`,
 `inbox/`, `missions/`, `delivery/` (outbound push), `notifications.db`, `inbox.db`.

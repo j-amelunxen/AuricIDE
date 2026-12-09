@@ -8,6 +8,7 @@ import {
 } from '@codemirror/view';
 import { StateEffect, StateField } from '@codemirror/state';
 import { extractMermaidBlocks } from './mermaidBlocks';
+import { MIN_SCALE, MAX_SCALE } from '@/lib/mermaid/panZoom';
 const DEBOUNCE_MS = 300;
 
 const setMermaidDecorations = StateEffect.define<DecorationSet>();
@@ -52,6 +53,64 @@ async function getMermaid() {
   return mermaidInstance;
 }
 
+function addDiagramViewport(container: HTMLElement, svg: string): void {
+  const viewport = document.createElement('div');
+  viewport.className = 'cm-mermaid-viewport';
+  viewport.setAttribute('role', 'region');
+  viewport.setAttribute('aria-label', 'Mermaid diagram');
+  viewport.tabIndex = 0;
+  viewport.innerHTML = svg;
+  const diagram = viewport.querySelector('svg');
+  if (!diagram) {
+    container.append(viewport);
+    return;
+  }
+
+  const originalWidth = diagram.style.width;
+  const originalHeight = diagram.style.height;
+  let scale = 1;
+  let fitSize: DOMRect | undefined;
+  const zoom = (factor: number) => {
+    fitSize ??= diagram.getBoundingClientRect();
+    const width = fitSize.width;
+    const height = fitSize.height;
+    if (!width || !height) return;
+
+    scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale * factor));
+    viewport.setAttribute('data-zoomed', '');
+    diagram.style.width = `${width * scale}px`;
+    diagram.style.height = `${height * scale}px`;
+  };
+  const reset = () => {
+    scale = 1;
+    fitSize = undefined;
+    viewport.removeAttribute('data-zoomed');
+    diagram.style.width = originalWidth;
+    diagram.style.height = originalHeight;
+    viewport.scrollLeft = 0;
+    viewport.scrollTop = 0;
+  };
+  const toolbar = document.createElement('div');
+  toolbar.className = 'cm-mermaid-zoom';
+  toolbar.setAttribute('role', 'group');
+  toolbar.setAttribute('aria-label', 'Zoom');
+  const actions = [
+    { label: 'Zoom in', text: '+', run: () => zoom(1.25) },
+    { label: 'Zoom out', text: '−', run: () => zoom(0.8) },
+    { label: 'Reset zoom', text: 'Fit', run: reset },
+  ];
+  for (const action of actions) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'flowchart-expand-btn';
+    button.textContent = action.text;
+    button.setAttribute('aria-label', action.label);
+    button.addEventListener('click', action.run);
+    toolbar.append(button);
+  }
+  container.append(toolbar, viewport);
+}
+
 export class MermaidWidget extends WidgetType {
   constructor(
     readonly svg: string | null,
@@ -65,7 +124,7 @@ export class MermaidWidget extends WidgetType {
     container.classList.add('cm-mermaid-widget');
 
     if (this.svg) {
-      container.innerHTML = this.svg;
+      addDiagramViewport(container, this.svg);
     } else if (this.error) {
       const errorEl = document.createElement('div');
       errorEl.className = 'cm-mermaid-error';

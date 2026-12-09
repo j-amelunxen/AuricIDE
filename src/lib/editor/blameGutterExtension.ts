@@ -1,15 +1,23 @@
 import { Facet, type Extension } from '@codemirror/state';
 import { gutter, GutterMarker } from '@codemirror/view';
+import { graphColorHex } from '@/lib/git/graphColors';
 import type { BlameHunk } from '@/lib/tauri/git';
 
-export type BlameAnnotation = { kind: 'start'; text: string; title: string } | { kind: 'bar' };
+type BlameAnnotation = {
+  kind: 'start' | 'bar';
+  text: string;
+  title: string;
+  color: string;
+  hunk: BlameHunk;
+};
 
-export function blameLabel(hunk: BlameHunk): string {
-  return `${hunk.oid.slice(0, 7)} ${hunk.author}`;
+function blameLabel(hunk: BlameHunk): string {
+  const date = hunk.timestamp.slice(0, 10);
+  return [date, hunk.author].filter(Boolean).join(' ');
 }
 
-export function blameTitle(hunk: BlameHunk): string {
-  return `${hunk.summary} ${hunk.timestamp}`;
+function blameTitle(hunk: BlameHunk): string {
+  return [hunk.summary, hunk.author, hunk.timestamp, hunk.oid].filter(Boolean).join('\n');
 }
 
 export function hunkContainingLine(hunks: BlameHunk[], lineNumber: number): BlameHunk | null {
@@ -26,50 +34,46 @@ export function blameAnnotationForLine(
 ): BlameAnnotation | null {
   const hunk = hunkContainingLine(hunks, lineNumber);
   if (!hunk) return null;
-  if (lineNumber === hunk.startLine) {
-    return { kind: 'start', text: blameLabel(hunk), title: blameTitle(hunk) };
-  }
-  return { kind: 'bar' };
+  const start = lineNumber === hunk.startLine;
+  return {
+    kind: start ? 'start' : 'bar',
+    text: start ? blameLabel(hunk) : '',
+    title: blameTitle(hunk),
+    color: graphColorHex(Number.parseInt(hunk.oid.slice(0, 8), 16) >>> 0),
+    hunk,
+  };
 }
 
-const BLAME_INK = '#94a3b8';
-
-export class BlameStartMarker extends GutterMarker {
+class BlameMarker extends GutterMarker {
   constructor(
-    readonly text: string,
-    readonly title: string
+    readonly annotation: BlameAnnotation,
+    readonly onClick?: (hunk: BlameHunk) => void
   ) {
     super();
   }
 
-  eq(other: BlameStartMarker): boolean {
-    return this.text === other.text && this.title === other.title;
+  eq(other: BlameMarker): boolean {
+    const annotation = this.annotation;
+    return (
+      annotation.kind === other.annotation.kind &&
+      annotation.title === other.annotation.title &&
+      annotation.hunk.sourcePath === other.annotation.hunk.sourcePath &&
+      this.onClick === other.onClick
+    );
   }
 
   toDOM(): HTMLElement {
+    const { text, title, color, hunk } = this.annotation;
     const el = document.createElement('div');
-    el.textContent = this.text;
-    el.title = this.title;
-    el.style.color = BLAME_INK;
-    el.style.fontSize = '10px';
-    el.style.lineHeight = '1.2';
-    el.style.maxWidth = '9em';
-    el.style.overflow = 'hidden';
-    el.style.textOverflow = 'ellipsis';
-    el.style.whiteSpace = 'nowrap';
-    el.style.paddingLeft = '4px';
-    el.style.cursor = 'pointer';
-    return el;
-  }
-}
-
-export class BlameBarMarker extends GutterMarker {
-  toDOM(): HTMLElement {
-    const el = document.createElement('div');
-    el.style.backgroundColor = BLAME_INK;
-    el.style.width = '2px';
-    el.style.height = '100%';
-    el.style.marginLeft = '4px';
+    el.textContent = text;
+    el.title = title;
+    el.className =
+      'cm-blame-marker ml-1 h-full max-w-40 truncate border-l-2 border-solid px-1 text-[10px] text-foreground-muted';
+    el.style.borderLeftColor = color;
+    if (this.onClick) {
+      el.classList.add('cursor-pointer', 'hover:bg-primary/10', 'hover:text-foreground');
+      el.onclick = () => this.onClick?.(hunk);
+    }
     return el;
   }
 }
@@ -90,22 +94,7 @@ export function createBlameGutter(
         const all = view.state.facet(blameHunks);
         const lineNumber = view.state.doc.lineAt(line.from).number;
         const annotation = blameAnnotationForLine(all, lineNumber);
-        if (!annotation) return null;
-        if (annotation.kind === 'start') {
-          return new BlameStartMarker(annotation.text, annotation.title);
-        }
-        return new BlameBarMarker();
-      },
-      domEventHandlers: {
-        click(view, line) {
-          if (!onHunkClick) return false;
-          const all = view.state.facet(blameHunks);
-          const lineNumber = view.state.doc.lineAt(line.from).number;
-          const hunk = hunkContainingLine(all, lineNumber);
-          if (!hunk) return false;
-          onHunkClick(hunk);
-          return true;
-        },
+        return annotation ? new BlameMarker(annotation, onHunkClick) : null;
       },
     }),
   ];

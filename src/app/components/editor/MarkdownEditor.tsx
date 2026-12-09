@@ -19,7 +19,12 @@ import {
   mergeSlashCommands,
   slashCommands as defaultSlashCommands,
 } from '@/lib/editor/slashCommandSource';
-import { projectFilesFacet } from '@/lib/editor/editorFacets';
+import { currentFilePathFacet, projectFilesFacet } from '@/lib/editor/editorFacets';
+import {
+  markdownLinkExtension,
+  openMarkdownLink,
+  openMarkdownPathFacet,
+} from '@/lib/editor/markdownLinkExtension';
 import {
   wikiLinkHoverExtension,
   previewFetcherFacet,
@@ -38,7 +43,14 @@ import { detectAsciiArt } from '@/lib/ascii-art/detector';
 import { repairAsciiArt } from '@/lib/ascii-art/repair';
 import { SelectionMenu } from './SelectionMenu';
 import { AuricIcon } from '@/app/components/ui/AuricIcon';
-import { createEditorState, getLanguageExtension, lintExtensionFor } from '@/lib/editor/setup';
+import { ContextMenu } from '@/app/components/ui/ContextMenu';
+import type { BlameHunk } from '@/lib/tauri/git';
+import {
+  createEditorState,
+  getLanguageExtension,
+  lintExtensionFor,
+  markdownBlockWidgets,
+} from '@/lib/editor/setup';
 import { useEditorGitExtensions } from './markdown/useEditorGitExtensions';
 import { EditorRefactoringDialogs } from './markdown/EditorRefactoringDialogs';
 
@@ -54,6 +66,7 @@ interface UniversalEditorProps {
   onCursorChange?: (line: number, col: number) => void;
   onSelectionSpawn?: (selection: string) => void;
   onWikiLinkNavigate?: (targetPath: string) => void;
+  onOpenMarkdownPath?: (path: string) => void;
   onExtractSectionReady?: (handler: (title: string, line: number) => void) => void;
 }
 
@@ -67,6 +80,7 @@ export function MarkdownEditor({
   onCursorChange,
   onSelectionSpawn,
   onWikiLinkNavigate,
+  onOpenMarkdownPath,
   onExtractSectionReady,
 }: UniversalEditorProps) {
   const projectFiles = useStore((s) => s.allFilePaths);
@@ -74,6 +88,12 @@ export function MarkdownEditor({
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
+  const [blameMenu, setBlameMenu] = useState<{
+    x: number;
+    y: number;
+    filePath: string | undefined;
+    revision: BlameHunk | null;
+  } | null>(null);
   const [selection, setSelection] = useState('');
   const [selectionRange, setSelectionRange] = useState<{ from: number; to: number } | null>(null);
   const [isAsciiArt, setIsAsciiArt] = useState(false);
@@ -208,11 +228,22 @@ export function MarkdownEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const { blameVisible, showBlameToggle } = useEditorGitExtensions({
-    viewRef,
-    compartments,
-    filePath,
-  });
+  const { blameVisible, showBlameToggle, blamedRevisionAt, openBlameHunk } = useEditorGitExtensions(
+    {
+      viewRef,
+      compartments,
+      filePath,
+    }
+  );
+
+  const showBlameMenu = (x: number, y: number, position?: number | null) => {
+    const view = viewRef.current;
+    const revision =
+      blameVisible && view
+        ? blamedRevisionAt(view.state.doc.lineAt(position ?? view.state.selection.main.head).number)
+        : null;
+    setBlameMenu({ x, y, filePath, revision });
+  };
 
   useEffect(() => {
     const view = viewRef.current;
@@ -222,6 +253,7 @@ export function MarkdownEditor({
     view.dispatch({
       effects: [
         compartments.current.language.reconfigure(getLanguageExtension(filePath)),
+        compartments.current.mermaid.reconfigure(isMarkdown ? markdownBlockWidgets : []),
         compartments.current.filePaths.reconfigure(projectFilesFacet.of(projectFiles)),
         compartments.current.headingProvider.reconfigure(
           isMarkdown
@@ -350,15 +382,28 @@ export function MarkdownEditor({
     };
     const navigate: NavigateCallback = (target) => onWikiLinkNavigate?.(target);
     view.dispatch({
-      effects: compartments.current.hover.reconfigure([
-        ...wikiLinkHoverExtension,
-        previewFetcherFacet.of(fetcher),
-        navigateCallbackFacet.of(navigate),
-      ]),
+      effects: compartments.current.hover.reconfigure(
+        !filePath || isMarkdownPath(filePath)
+          ? [
+              ...wikiLinkHoverExtension,
+              previewFetcherFacet.of(fetcher),
+              navigateCallbackFacet.of(navigate),
+              markdownLinkExtension,
+              currentFilePathFacet.of(filePath ?? ''),
+              ...(onOpenMarkdownPath ? [openMarkdownPathFacet.of(onOpenMarkdownPath)] : []),
+            ]
+          : []
+      ),
     });
-  }, [onWikiLinkNavigate]);
+  }, [filePath, onOpenMarkdownPath, onWikiLinkNavigate]);
+
+  const handlePreviewLink = (href: string) => {
+    const view = viewRef.current;
+    return view ? openMarkdownLink(view.state, href) : false;
+  };
 
   const isMarkdown = !filePath || isMarkdownPath(filePath);
+  const menuRevision = blameMenu?.revision;
 
   return (
     <div ref={wrapperRef} className="relative h-full w-full overflow-hidden bg-editor-bg">
@@ -367,6 +412,7 @@ export function MarkdownEditor({
           {showBlameToggle && (
             <button
               onClick={() => useStore.getState().toggleBlame()}
+              aria-pressed={blameVisible}
               className={`flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium rounded-lg bg-panel-bg border border-white/10 transition shadow-lg ${
                 blameVisible
                   ? 'text-primary border-primary/30'
@@ -399,14 +445,57 @@ export function MarkdownEditor({
             ref={containerRef}
             data-testid="markdown-editor"
             className="h-full w-full overflow-auto"
+            onContextMenu={(event) => {
+              if (!showBlameToggle) return;
+              event.preventDefault();
+              const { clientX: x, clientY: y } = event;
+              const position = blameVisible ? viewRef.current?.posAtCoords({ x, y }) : null;
+              showBlameMenu(x, y, position);
+            }}
+            onKeyDown={(event) => {
+              const isMenuKey =
+                event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10');
+              if (!showBlameToggle || !isMenuKey) return;
+              event.preventDefault();
+              const view = viewRef.current;
+              const box =
+                view?.coordsAtPos(view.state.selection.main.head) ??
+                event.currentTarget.getBoundingClientRect();
+              showBlameMenu(box.left, box.bottom);
+            }}
           />
         </div>
         {showPreview && (
           <div className="w-1/2 h-full overflow-hidden">
-            <MarkdownPreview content={content} />
+            <MarkdownPreview content={content} onLinkClick={handlePreviewLink} />
           </div>
         )}
       </div>
+
+      {blameMenu && showBlameToggle && blameMenu.filePath === filePath && (
+        <ContextMenu
+          x={blameMenu.x}
+          y={blameMenu.y}
+          compact
+          ariaLabel="Editor actions"
+          onClose={() => setBlameMenu(null)}
+          options={[
+            {
+              label: blameVisible ? 'Hide Blame' : 'Blame',
+              icon: 'rate_review',
+              action: () => useStore.getState().toggleBlame(),
+            },
+            ...(menuRevision
+              ? [
+                  {
+                    label: 'Open Blamed Revision',
+                    action: () => void openBlameHunk(menuRevision),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      )}
 
       <EditorRefactoringDialogs
         renameDialog={renameDialog}

@@ -194,9 +194,14 @@ vi.mock('@/lib/editor/mermaidWidgetExtension', () => ({
   mermaidWidgetExtension: [],
 }));
 
+vi.mock('@/lib/editor/markdownTableWidgetExtension', () => ({
+  markdownTableWidgetExtension: [],
+}));
+
 vi.mock('@codemirror/view', () => ({
   EditorView: class MockEditorView {
     static updateListener = { of: () => [] };
+    static domEventHandlers = () => [];
     static lineWrapping = [];
     static scrollIntoView = () => ({});
     dom: HTMLDivElement;

@@ -23,13 +23,16 @@ interface ContextMenuProps {
   ariaLabel?: string;
   /** Dense, macOS-sized rows (28px) for menus that sit in a dense tool. */
   compact?: boolean;
+  /** Keep clicks over embedded previews in this document until the menu closes. */
+  capturePreviewClicks?: boolean;
 }
 
 const ITEM_SELECTOR = '[role^="menuitem"]';
 
 function useDismissMenu(
   menuRef: React.RefObject<HTMLDivElement | null>,
-  onCloseRef: React.RefObject<() => void>
+  onCloseRef: React.RefObject<() => void>,
+  capturePreviewClicks: boolean
 ) {
   // A layer of its own: Escape closes the menu and not the dialog it opened over.
   const layerId = `context-menu-${useId()}`;
@@ -46,15 +49,22 @@ function useDismissMenu(
         onCloseRef.current();
       }
     };
-    // Next tick: the click that opened this menu must not also dismiss it.
-    const listen = window.setTimeout(() => {
+    if (capturePreviewClicks) {
+      // The Explorer lets another right-click retarget the menu. A left click
+      // over an embedded preview is delivered to this document until dismiss.
+      document.addEventListener('click', handleClickOutside, true);
+      return () => document.removeEventListener('click', handleClickOutside, true);
+    }
+
+    // Let the gesture that opened the menu finish before catching mouse presses.
+    const timer = window.setTimeout(() => {
       window.addEventListener('mousedown', handleClickOutside, true);
     }, 0);
     return () => {
-      window.clearTimeout(listen);
+      window.clearTimeout(timer);
       window.removeEventListener('mousedown', handleClickOutside, true);
     };
-  }, [menuRef, onCloseRef]);
+  }, [menuRef, onCloseRef, capturePreviewClicks]);
 }
 
 function focusMenuStart(root: HTMLElement) {
@@ -229,6 +239,7 @@ export function ContextMenu({
   width = 176,
   ariaLabel = 'Context menu',
   compact = false,
+  capturePreviewClicks = false,
 }: ContextMenuProps) {
   useRestoreFocus();
   const menuRef = useRef<HTMLDivElement>(null);
@@ -237,7 +248,7 @@ export function ContextMenu({
   useEffect(() => {
     onCloseRef.current = onClose;
   });
-  useDismissMenu(menuRef, onCloseRef);
+  useDismissMenu(menuRef, onCloseRef, capturePreviewClicks);
 
   useEffect(() => {
     if (menuRef.current) focusMenuStart(menuRef.current);
@@ -266,6 +277,7 @@ export function ContextMenu({
       ref={menuRef}
       role="menu"
       aria-label={ariaLabel}
+      data-capture-preview-clicks={capturePreviewClicks || undefined}
       onKeyDown={(e) => {
         if (menuRef.current && moveFocus(menuRef.current, e.key)) e.preventDefault();
       }}

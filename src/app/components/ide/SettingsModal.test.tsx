@@ -24,6 +24,7 @@ vi.mock('@/lib/tauri/db', () => ({
 }));
 
 import { SettingsModal } from './SettingsModal';
+import { FileExplorer } from '../explorer/FileExplorer';
 
 const DEFAULT_PROMPT =
   'commit on the current branch. Do not switch branches. Commit message prefix: {ticket}:';
@@ -50,6 +51,40 @@ describe('SettingsModal – Visibility', () => {
     render(<SettingsModal isOpen={true} onClose={() => {}} />);
     expect(screen.getByRole('dialog', { name: /settings/i })).toBeInTheDocument();
   });
+});
+
+it('applies the Explorer font size to the open tree and keeps it when reopened', async () => {
+  const user = userEvent.setup();
+  const key = 'auric.explorer.font-size';
+  const explorer = (
+    <FileExplorer
+      tree={[{ name: 'guide.md', path: '/project/guide.md', isDirectory: false }]}
+      selectedPath={null}
+      onSelectFile={vi.fn()}
+      onToggleDir={vi.fn()}
+    />
+  );
+  const treePane = () => screen.getByTestId('file-explorer-root-dropzone');
+  localStorage.removeItem(key);
+  const mounted = render(
+    <>
+      {explorer}
+      <SettingsModal isOpen={true} onClose={vi.fn()} initialCategory="editor" />
+    </>
+  );
+  try {
+    const size = screen.getByRole('combobox', { name: 'File Explorer font size' });
+    expect(size).toHaveValue('12');
+    await user.selectOptions(size, '17');
+    expect(treePane()).toHaveStyle({ fontSize: '17px' });
+    expect(localStorage.getItem(key)).toBe('17');
+
+    mounted.unmount();
+    render(explorer);
+    expect(treePane()).toHaveStyle({ fontSize: '17px' });
+  } finally {
+    localStorage.removeItem(key);
+  }
 });
 
 // ─── Close Behaviors ───────────────────────────────────────────────────────────

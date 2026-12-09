@@ -150,6 +150,7 @@ export function EditorContentRouter({ state, handlers, diffTab }: EditorContentR
       onCursorChange={state.setCursorPos}
       onSelectionSpawn={handlers.handleSelectionSpawn}
       onWikiLinkNavigate={handlers.handleWikiLinkNavigate}
+      onOpenMarkdownPath={handlers.handleFileSelect}
     />
   );
 }

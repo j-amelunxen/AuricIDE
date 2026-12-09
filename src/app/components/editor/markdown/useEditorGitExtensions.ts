@@ -5,10 +5,11 @@ import { useStore } from '@/lib/store';
 import { selectBlameHunks } from '@/lib/store/gitSlice';
 import { repoForPath, relativeToRepo } from '@/lib/git/repos';
 import { createGitGutter, diffToLineChanges } from '@/lib/editor/gitGutterExtension';
-import { createBlameGutter } from '@/lib/editor/blameGutterExtension';
+import { createBlameGutter, hunkContainingLine } from '@/lib/editor/blameGutterExtension';
 import { diffTabId } from '@/lib/git/diffTabId';
 import { isVirtualTabId } from '@/lib/git/virtualTabId';
 import { createStatusSignatureSelector } from '@/lib/git/statusSignature';
+import { getGitDiffCommit, type BlameHunk } from '@/lib/tauri/git';
 
 const NO_STATUSES: never[] = [];
 
@@ -83,24 +84,28 @@ export function useEditorGitExtensions({
   const showBlameToggle = !!repoForFile && isFileTab;
 
   const openBlameHunk = useCallback(
-    async (hunk: { oid: string; summary: string }) => {
+    async (hunk: BlameHunk) => {
       const store = useStore.getState();
       if (!filePath || isVirtualTabId(filePath)) return;
       const repo = repoForPath(filePath, store.repos);
       if (!repo) return;
       const relativePath = relativeToRepo(filePath, repo.path);
-      const { getGitDiffCommit } = await import('@/lib/tauri/git');
-      const patch = await getGitDiffCommit(repo.path, hunk.oid, relativePath);
-      const source = { kind: 'revision' as const, oid: hunk.oid, summary: hunk.summary };
-      const id = diffTabId(source, relativePath, repo.path);
-      store.setDiffTab(id, { patch, filePath: relativePath, source, repoPath: repo.path });
-      store.openTab({
-        id,
-        path: relativePath,
-        name: `${relativePath.split('/').pop()} @ ${hunk.oid.slice(0, 7)}`,
-      });
-      if (store.historyPath === relativePath) {
-        store.setHistorySelectedOid(hunk.oid);
+      const sourcePath = hunk.sourcePath || relativePath;
+      try {
+        const patch = await getGitDiffCommit(repo.path, hunk.oid, sourcePath);
+        const source = { kind: 'revision' as const, oid: hunk.oid, summary: hunk.summary };
+        const id = diffTabId(source, sourcePath, repo.path);
+        store.setDiffTab(id, { patch, filePath: sourcePath, source, repoPath: repo.path });
+        store.openTab({
+          id,
+          path: sourcePath,
+          name: `${sourcePath.split('/').pop()} @ ${hunk.oid.slice(0, 7)}`,
+        });
+        if (store.historyPath === relativePath) {
+          store.setHistorySelectedOid(hunk.oid);
+        }
+      } catch (error) {
+        store.showToast(`Could not open the blamed revision: ${String(error)}`, 'error');
       }
     },
     [filePath]
@@ -129,12 +134,13 @@ export function useEditorGitExtensions({
     }
     view.dispatch({
       effects: compartments.current.blameGutter.reconfigure(
-        createBlameGutter(blameHunks, (hunk) => {
-          void openBlameHunk(hunk);
-        })
+        createBlameGutter(blameHunks, (hunk) => void openBlameHunk(hunk))
       ),
     });
   }, [blameVisible, blameHunks, compartments, filePath, openBlameHunk, viewRef]);
 
-  return { blameVisible, showBlameToggle };
+  const blamedRevisionAt = (line: number) =>
+    blameVisible ? hunkContainingLine(blameHunks, line) : null;
+
+  return { blameVisible, showBlameToggle, blamedRevisionAt, openBlameHunk };
 }

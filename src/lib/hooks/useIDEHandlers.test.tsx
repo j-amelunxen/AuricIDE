@@ -86,6 +86,7 @@ const mockUpdateFileInIndex = vi.fn();
 const mockShowToast = vi.fn();
 const mockSaveGoals = vi.fn();
 let mockFileTree: unknown[] = [];
+let mockRootPath: string | null = null;
 let mockActiveTabId: string | null = null;
 let mockFileStatuses: {
   path: string;
@@ -159,7 +160,7 @@ vi.mock('@/lib/store', () => {
     activeRepoPath: mockActiveRepoPath,
     setActiveRepoPath: mockSetActiveRepoPath,
     scmView: mockScmView,
-    rootPath: '/p',
+    rootPath: mockRootPath,
     activeTabId: mockActiveTabId,
     fileTree: mockFileTree,
     saveGoals: mockSaveGoals,
@@ -199,8 +200,15 @@ vi.mock('@/lib/store', () => {
 
 describe('useIDEHandlers', () => {
   const mockState = {
-    rootPath: null as string | null,
-    setRootPath: vi.fn(),
+    get rootPath() {
+      return mockRootPath;
+    },
+    set rootPath(path: string | null) {
+      mockRootPath = path;
+    },
+    setRootPath: vi.fn((path: string | null) => {
+      mockRootPath = path;
+    }),
     addRecentProject: vi.fn(),
     initProjectDb: vi.fn(),
     setFileTree: vi.fn(),
@@ -294,6 +302,7 @@ describe('useIDEHandlers', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockRefreshGitStatus.mockResolvedValue([]);
+    mockDiscoverAndRefreshGit.mockResolvedValue(undefined);
     mockSaveGoals.mockResolvedValue(undefined);
     mockListAllFiles.mockResolvedValue([]);
     mockState.rootPath = null;
@@ -542,6 +551,119 @@ describe('useIDEHandlers', () => {
 
     expect(mockListAllFiles).toHaveBeenCalledWith(projectPath);
     expect(mockState.setAllFiles).toHaveBeenCalledWith(files);
+  });
+
+  it('lets the explorer show its rows before Git and the file index finish', async () => {
+    mockState.rootPath = '/p';
+    const folder = { name: 'docs', path: '/p/docs', isDirectory: true };
+    const file = { name: 'guide.md', path: '/p/docs/guide.md', isDirectory: false };
+    mockReadDirectory.mockResolvedValue([folder]);
+    let finishGit = () => {};
+    let finishIndex = () => {};
+    mockDiscoverAndRefreshGit.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (finishGit = resolve))
+    );
+    mockListAllFiles.mockImplementationOnce(
+      () => new Promise<string[]>((resolve) => (finishIndex = () => resolve([file.path])))
+    );
+    const { result } = renderHook(() => useIDEHandlers(mockState));
+
+    const refresh = result.current.handleRefresh('/p', true);
+    await waitFor(() =>
+      expect(mockState.setFileTree).toHaveBeenLastCalledWith([expect.objectContaining(folder)])
+    );
+    expect(mockState.setAllFiles).not.toHaveBeenCalled();
+
+    // The user can expand a folder before Git is ready. The late publication
+    // should add badges without replacing that expansion or its children.
+    mockFileTree = [{ ...folder, expanded: true, children: [file] }];
+    mockFileStatuses = [
+      { path: 'docs/guide.md', status: 'modified', staged: null, unstaged: 'modified' },
+    ];
+    finishGit();
+    finishIndex();
+    await refresh;
+
+    expect(mockState.setFileTree).toHaveBeenLastCalledWith([
+      expect.objectContaining({
+        expanded: true,
+        children: [expect.objectContaining({ ...file, gitStatus: 'modified' })],
+      }),
+    ]);
+    expect(mockState.setAllFiles).toHaveBeenCalledWith([file.path]);
+  });
+
+  it('ignores a root listing and file index after opening another project', async () => {
+    mockState.rootPath = '/p';
+    let finishRead = () => {};
+    let finishIndex = () => {};
+    const abandoned = { name: 'old.md', path: '/p/old.md', isDirectory: false };
+    mockReadDirectory.mockImplementationOnce(
+      () => new Promise((resolve) => (finishRead = () => resolve([abandoned])))
+    );
+    mockListAllFiles.mockImplementationOnce(
+      () => new Promise<string[]>((resolve) => (finishIndex = () => resolve([abandoned.path])))
+    );
+    const { result } = renderHook(() => useIDEHandlers(mockState));
+
+    const slow = result.current.handleRefresh('/p', true);
+    mockState.rootPath = '/other';
+    const visible = { name: 'new.md', path: '/other/new.md', isDirectory: false };
+    mockReadDirectory.mockResolvedValue([visible]);
+    mockListAllFiles.mockResolvedValue([visible.path]);
+    await result.current.handleRefresh('/other', true);
+    finishRead();
+    finishIndex();
+    await slow;
+
+    expect(mockState.setFileTree).toHaveBeenLastCalledWith([expect.objectContaining(visible)]);
+    expect(mockState.setAllFiles).toHaveBeenLastCalledWith([visible.path]);
+  });
+
+  it('lists root rows without a cold folder-date walk and enriches only live folders later', async () => {
+    mockState.rootPath = '/p';
+    const docs = { name: 'docs', path: '/p/docs', isDirectory: true };
+    const cache = { name: 'cache', path: '/p/cache', isDirectory: true };
+    const gone = { name: 'gone', path: '/p/gone', isDirectory: true };
+    const guide = { name: 'guide.md', path: '/p/docs/guide.md', isDirectory: false };
+    const recent = 1_700_000_000_000;
+    let finishDates = () => {};
+    mockReadDirectory.mockResolvedValueOnce([docs, cache, gone]).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishDates = () =>
+            resolve([docs, cache, gone].map((node) => ({ ...node, newestFileCreatedAt: recent })));
+        })
+    );
+    const { result } = renderHook(() => useIDEHandlers(mockState));
+
+    const refresh = result.current.handleRefresh('/p', true);
+    try {
+      await waitFor(() => expect(mockReadDirectory).toHaveBeenCalledTimes(2));
+      expect(mockReadDirectory).toHaveBeenNthCalledWith(1, '/p', { cachedFolderDatesOnly: true });
+      expect(mockReadDirectory).toHaveBeenNthCalledWith(2, '/p');
+      expect(mockState.setFileTree).toHaveBeenCalledWith([
+        expect.objectContaining(docs),
+        expect.objectContaining(cache),
+        expect.objectContaining(gone),
+      ]);
+
+      // Since the listing arrived, the user expanded docs, a watcher saw a
+      // newer file in cache, and gone was removed from the live tree.
+      const expanded = { ...docs, expanded: true, children: [guide] };
+      const alreadyDated = { ...cache, newestFileCreatedAt: recent + 1 };
+      mockFileTree = [expanded, alreadyDated];
+      finishDates();
+      await refresh;
+
+      const patched = vi.mocked(mockState.setFileTree).mock.lastCall?.[0];
+      expect(patched).toEqual([{ ...expanded, newestFileCreatedAt: recent }, alreadyDated]);
+      expect(patched?.[0].children).toBe(expanded.children);
+      expect(patched?.[1]).toBe(alreadyDated);
+    } finally {
+      finishDates();
+      await refresh;
+    }
   });
 
   it('does not re-list all files when only refreshing a subdirectory', async () => {

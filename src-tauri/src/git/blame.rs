@@ -41,6 +41,11 @@ pub fn git_blame_impl(repo_path: &str, file_path: &str) -> Result<Vec<BlameHunk>
         };
         hunks.push(BlameHunk {
             oid: oid.to_string(),
+            source_path: hunk
+                .path()
+                .and_then(Path::to_str)
+                .unwrap_or(file_path)
+                .into(),
             author,
             timestamp,
             summary,
@@ -55,7 +60,10 @@ fn merge_consecutive_blame_hunks(hunks: Vec<BlameHunk>) -> Vec<BlameHunk> {
     let mut merged: Vec<BlameHunk> = Vec::new();
     for hunk in hunks {
         if let Some(last) = merged.last_mut() {
-            if last.oid == hunk.oid && last.start_line + last.line_count == hunk.start_line {
+            if last.oid == hunk.oid
+                && last.source_path == hunk.source_path
+                && last.start_line + last.line_count == hunk.start_line
+            {
                 last.line_count += hunk.line_count;
                 continue;
             }

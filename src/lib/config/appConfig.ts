@@ -45,6 +45,7 @@ export const APP_CONFIG_KEYS = {
   formatOnSave: 'auric.editor.format-on-save',
   formatOnBlur: 'auric.editor.format-on-blur',
   formatLanguages: 'auric.editor.format-languages',
+  explorerFontSize: 'auric.explorer.font-size',
   cliUsageLimits: 'auric.cli-usage-limits',
   agentTerminalFontSize: 'auric.agent-terminal-font-size',
   agentConsoleAutoOpen: 'auric.agent-console-auto-open',
@@ -83,6 +84,8 @@ export const AGENT_TERMINAL_FONT_SIZES = [
   10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
 ] as const;
 
+export const EXPLORER_FONT_SIZES = [10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24] as const;
+
 /**
  * Every offered retention span for the agent activity history, in days.
  * `0` means "no age limit", not "keep nothing" — a history that discards
@@ -115,6 +118,8 @@ export interface AppConfig {
   formatOnSave: boolean;
   /** Format and save when the editor loses focus. Off by default. */
   formatOnBlur: boolean;
+  /** Text size in pixels for file tree rows. */
+  explorerFontSize: number;
   /**
    * Reads the agent CLIs' remaining quota and shows it in the status bar.
    *
@@ -172,6 +177,7 @@ export const APP_CONFIG_DEFAULTS: AppConfig = {
   markdownLintEnabled: true,
   formatOnSave: true,
   formatOnBlur: false,
+  explorerFontSize: 12,
   cliUsageLimits: false,
   agentTerminalFontSize: 14,
   agentConsoleAutoOpen: false,
@@ -282,6 +288,14 @@ function decodeString(raw: string | null, fallback: string): string {
   return raw.trim();
 }
 
+export function readExplorerFontSize(): number {
+  return decodeChoice(
+    readAppPref(APP_CONFIG_KEYS.explorerFontSize),
+    EXPLORER_FONT_SIZES,
+    APP_CONFIG_DEFAULTS.explorerFontSize
+  );
+}
+
 export function loadAppConfig(): AppConfig {
   return {
     enableDeepNlp: decodeBoolean(
@@ -300,6 +314,7 @@ export function loadAppConfig(): AppConfig {
       readAppPref(APP_CONFIG_KEYS.formatOnBlur),
       APP_CONFIG_DEFAULTS.formatOnBlur
     ),
+    explorerFontSize: readExplorerFontSize(),
     cliUsageLimits: decodeBoolean(
       readAppPref(APP_CONFIG_KEYS.cliUsageLimits),
       APP_CONFIG_DEFAULTS.cliUsageLimits

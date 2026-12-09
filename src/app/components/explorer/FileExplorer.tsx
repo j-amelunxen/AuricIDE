@@ -9,6 +9,7 @@ import {
   nextRecentlyCreatedExpiry,
 } from '@/lib/explorer/recentlyCreated';
 import { rangeSelection } from '@/lib/explorer/treeSelection';
+import { useExplorerFontSize } from '@/lib/hooks/useExplorerFontSize';
 import { baseName } from '@/lib/paths/baseName';
 import {
   flattenVisibleTree,
@@ -78,6 +79,7 @@ export function FileExplorer({
   rootPath,
 }: FileExplorerProps) {
   const [tick, setTick] = useState(() => Date.now());
+  const fontSize = useExplorerFontSize();
 
   const createdAtTimes = useMemo(() => collectCreatedAt(tree), [tree]);
   const modifiedAtTimes = useMemo(() => collectModifiedAt(tree), [tree]);
@@ -169,7 +171,10 @@ export function FileExplorer({
       const entry = entries[entries.length - 1];
       const height =
         entry?.borderBoxSize?.[0]?.blockSize ?? (entry?.target as HTMLElement).offsetHeight;
-      if (height > 0) setRowHeight(height);
+      if (height > 0) {
+        setRowHeight(height);
+        setScrollRow(Math.floor((paneRef.current?.scrollTop ?? 0) / height));
+      }
     });
     rowObserverRef.current = observer;
     return () => {
@@ -420,6 +425,7 @@ export function FileExplorer({
       <div
         ref={paneRef}
         data-testid="file-explorer-root-dropzone"
+        style={{ fontSize }}
         onScroll={(e) => setScrollRow(Math.floor(e.currentTarget.scrollTop / rowHeight))}
         data-drop-target={isRootDropTarget ? (dropValid ? 'valid' : 'invalid') : undefined}
         className={`py-1 flex-1 overflow-y-auto ${

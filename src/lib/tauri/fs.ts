@@ -18,8 +18,11 @@ interface RawFileEntry {
   modified_at?: number | null;
 }
 
-export async function readDirectory(path: string): Promise<FileEntry[]> {
-  const entries = await invoke<RawFileEntry[]>('read_directory', { path });
+export async function readDirectory(
+  path: string,
+  options?: { cachedFolderDatesOnly: boolean }
+): Promise<FileEntry[]> {
+  const entries = await invoke<RawFileEntry[]>('read_directory', { path, ...options });
   return entries.map((e) => ({
     name: e.name,
     path: e.path,

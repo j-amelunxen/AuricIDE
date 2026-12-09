@@ -1,10 +1,11 @@
 use super::fs_utils::{
-    copy_dir_recursive, ensure_scratch_dir, is_file_list_pruned_dir, read_directory_dated_by,
-    read_file_impl, search_in_files_impl, write_file_base64_impl, write_file_impl, FileEntry,
-    SearchMatch, SEARCH_MAX_RESULTS,
+    copy_dir_recursive, ensure_scratch_dir, is_file_list_pruned_dir,
+    newest_file_created_at_by_child, read_directory_dated_by, read_file_impl, search_in_files_impl,
+    write_file_base64_impl, write_file_impl, FileEntry, SearchMatch, SEARCH_MAX_RESULTS,
 };
 use crate::recent_creations::RecentCreations;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
@@ -21,13 +22,39 @@ pub struct ProjectFileInfo {
 #[tauri::command]
 pub async fn read_directory(
     path: String,
+    cached_folder_dates_only: Option<bool>,
     recent: tauri::State<'_, Arc<RecentCreations>>,
 ) -> Result<Vec<FileEntry>, String> {
     let recent = recent.inner().clone();
-    read_directory_dated_by(&path, |dir| {
+    tauri::async_runtime::spawn_blocking(move || {
+        read_directory_with_recent_dates(
+            &path,
+            &recent,
+            cached_folder_dates_only.unwrap_or(false),
+            newest_file_created_at_by_child,
+        )
+    })
+    .await
+    .map_err(|error| format!("Directory listing aborted: {error}"))?
+}
+
+/// A first explorer render may use ready rollups without waiting for a walk.
+pub(crate) fn read_directory_with_recent_dates(
+    path: &str,
+    recent: &RecentCreations,
+    cached_folder_dates_only: bool,
+    read_folder_dates: impl FnOnce(&Path) -> HashMap<String, i64>,
+) -> Result<Vec<FileEntry>, String> {
+    read_directory_dated_by(path, |dir| {
         recent
             .newest_by_child(&dir.to_string_lossy())
-            .unwrap_or_else(|| super::fs_utils::newest_file_created_at_by_child(dir))
+            .unwrap_or_else(|| {
+                if cached_folder_dates_only {
+                    HashMap::new()
+                } else {
+                    read_folder_dates(dir)
+                }
+            })
     })
 }
 

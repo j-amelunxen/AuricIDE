@@ -44,6 +44,21 @@ describe('MermaidWidget', () => {
     expect(dom.innerHTML).toContain('test diagram');
   });
 
+  it('lets the reader zoom a fitted diagram and return to fit', () => {
+    const dom = new MermaidWidget('<svg viewBox="0 0 400 600"></svg>', null).toDOM();
+    const chart = dom.querySelector('svg')!;
+    vi.spyOn(chart, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 300));
+    const button = (label: string) =>
+      dom.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+
+    button('Zoom in').click();
+    expect(chart.style.width).toBe('250px');
+    expect(chart.style.height).toBe('375px');
+    button('Reset zoom').click();
+    expect(chart.style.width).toBe('');
+    expect(chart.style.height).toBe('');
+  });
+
   it('renders error message when error is provided', () => {
     const widget = new MermaidWidget(null, 'Parse error: unexpected token');
     const dom = widget.toDOM();

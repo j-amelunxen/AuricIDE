@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "id": "system.git",
   "title": "Git (git2)",
-  "description": "All git behaviour of the backend, built on git2-rs: commands.rs exposes the IPC commands and dispatches to status, diff, file compare, staging, merge, worktree, log and blame modules. Agents and the control socket call the worktree functions directly.",
+  "description": "All git behaviour of the backend, built on git2-rs: commands.rs exposes the IPC commands and dispatches to status, diff, file compare, staging, merge, worktree, log and blame modules. Blame supplies the historical file path for opening a revision diff across renames. Agents and the control socket call the worktree functions directly.",
   "nodes": [
     {
       "id": "commands",

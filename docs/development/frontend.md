@@ -113,7 +113,9 @@ remain in `lib/store`; the model does not load store initialization or IPC.
   highlighting was deliberately removed. See [docs/semantic-markdown-highlighting.md](../semantic-markdown-highlighting.md).
 - `deepHighlightExtension` – async Transformers.js NER plus paragraph intent
   classification (`src/lib/nlp/`, not `src/lib/editor/`)
-- `mermaidWidgetExtension` – inline Mermaid diagram rendering
+- `mermaidWidgetExtension` – inline Mermaid diagrams with zoom, fit and scrolling
+- `markdownTableWidgetExtension` – rendered GFM tables below their editable source
+- `markdownLinkExtension` – Cmd/Ctrl-click on relative Markdown links opens the destination in a tab
 - `wikiLink broken/hover/completion extensions` – `[[WikiLink]]` completion, hover popups, and broken link markers
 - `markdownFoldExtension` – heading-based section folding
 - `createGitGutter` – per-line git status in gutter
@@ -208,6 +210,11 @@ The deliberate imprecision: a cached timestamp only moves forward. Delete the
 one young file in a folder and it keeps glowing for the rest of the window.
 That is the price of not walking, and it was taken knowingly.
 
-`read_directory` is `#[tauri::command(async)]` for the same reason — a plain
-`fn` command runs on the main thread, and the fallback walk still happens for
-any directory outside a seeded root.
+`read_directory` is asynchronous and runs the filesystem work on a blocking
+worker. The first root listing passes `cachedFolderDatesOnly: true`. It reads
+the immediate entries and uses any ready folder dates from the cache. Git status,
+the workspace file index and the full dated listing run separately, so the user
+can already open files and expand folders. The late dated result updates only
+newer dates on folders still in the live root for that request. Expanded children
+and rows that arrived while the listing ran retain their state. The breadcrumbs
+`read-explorer-root` and `read-explorer-folder-dates` measure the two reads.
