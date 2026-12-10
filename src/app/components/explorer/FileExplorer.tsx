@@ -40,8 +40,8 @@ export interface FileExplorerProps {
   onDeleteSelection?: (paths: string[]) => void;
   onRenameRequest?: (node: FileTreeNode) => void;
   onNewFile?: () => void;
+  onNewFolder?: () => void;
   onRefresh?: () => void;
-  onOpenFolder?: () => void;
   onContextMenu?: (e: React.MouseEvent, node: FileTreeNode) => void;
   /** Right-click on the empty area below the tree — targets the project root. */
   onRootContextMenu?: (e: React.MouseEvent) => void;
@@ -69,8 +69,8 @@ export function FileExplorer({
   onDeleteSelection,
   onRenameRequest,
   onNewFile,
+  onNewFolder,
   onRefresh,
-  onOpenFolder,
   onContextMenu,
   onRootContextMenu,
   onMoveNodes,
@@ -398,10 +398,10 @@ export function FileExplorer({
     <div data-testid="file-explorer" className="flex flex-1 flex-col min-h-0">
       <div className="flex items-center justify-end gap-1 border-b border-white/5 px-2 py-1.5 glass flex-shrink-0">
         <button
-          onClick={onOpenFolder}
+          onClick={onNewFolder}
           className="p-1 text-foreground-muted hover:text-foreground transition-colors"
-          title="Open Folder"
-          aria-label="Open Folder"
+          title="New Folder"
+          aria-label="New Folder"
         >
           <AuricIcon aria-hidden="true" name="create_new_folder" className="text-[16px]" />
         </button>

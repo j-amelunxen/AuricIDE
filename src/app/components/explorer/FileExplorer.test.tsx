@@ -142,9 +142,25 @@ describe('FileExplorer', () => {
         onToggleDir={() => {}}
       />
     );
-    expect(screen.getByRole('button', { name: 'Open Folder' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New Folder' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open Folder' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'New File' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Refresh' })).toBeInTheDocument();
+  });
+
+  it('calls onNewFolder when the New Folder button is clicked', () => {
+    const onNewFolder = vi.fn();
+    render(
+      <FileExplorer
+        tree={mockTree}
+        selectedPath={null}
+        onSelectFile={() => {}}
+        onToggleDir={() => {}}
+        onNewFolder={onNewFolder}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'New Folder' }));
+    expect(onNewFolder).toHaveBeenCalledTimes(1);
   });
 
   it('hides icon glyphs from assistive technology', () => {

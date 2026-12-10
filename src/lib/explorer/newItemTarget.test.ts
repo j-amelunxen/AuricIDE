@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { newItemParentDir } from './newItemTarget';
+import { newItemNameError, newItemParentDir } from './newItemTarget';
 
 const tree = [
   { path: '/p/README.md', isDirectory: false },
@@ -49,4 +49,24 @@ describe('newItemParentDir', () => {
   it('tolerates a trailing slash on the root path', () => {
     expect(newItemParentDir('/p/', '/p/docs/notes.md', tree)).toBe('/p/docs');
   });
+});
+
+describe('newItemNameError', () => {
+  it('accepts a plain name, also with dots and spaces inside', () => {
+    expect(newItemNameError('docs')).toBeNull();
+    expect(newItemNameError(' my docs.v2 ')).toBeNull();
+    expect(newItemNameError('.github')).toBeNull();
+  });
+
+  it('rejects empty and whitespace-only names', () => {
+    expect(newItemNameError('')).not.toBeNull();
+    expect(newItemNameError('   ')).not.toBeNull();
+  });
+
+  it.each(['.', '..', '../x', 'a/b', 'a\\b', '/abs', 'nul\0byte'])(
+    'rejects %j as a path-escaping name',
+    (name) => {
+      expect(newItemNameError(name)).not.toBeNull();
+    }
+  );
 });

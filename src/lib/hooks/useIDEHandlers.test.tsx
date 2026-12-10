@@ -886,6 +886,128 @@ describe('useIDEHandlers', () => {
     });
   });
 
+  describe('new folder', () => {
+    const docsTree = [
+      {
+        path: '/p/docs',
+        name: 'docs',
+        isDirectory: true,
+        children: [{ path: '/p/docs/notes.md', name: 'notes.md', isDirectory: false }],
+      },
+    ];
+
+    it('opens the folder dialog at the project root when nothing is selected', async () => {
+      mockState.rootPath = '/p';
+      mockState.selectedPath = null;
+
+      const { result } = renderHook(() => useIDEHandlers(mockState));
+      await result.current.handleNewFolder();
+
+      expect(mockCreateDirectory).not.toHaveBeenCalled();
+      expect(mockState.setNewItemModal).toHaveBeenCalledWith({ type: 'folder', parentDir: '/p' });
+    });
+
+    it('targets the selected folder', async () => {
+      mockState.rootPath = '/p';
+      mockState.selectedPath = '/p/docs';
+      mockFileTree = docsTree;
+
+      const { result } = renderHook(() => useIDEHandlers(mockState));
+      await result.current.handleNewFolder();
+
+      expect(mockState.setNewItemModal).toHaveBeenCalledWith({
+        type: 'folder',
+        parentDir: '/p/docs',
+      });
+    });
+
+    it('targets the parent folder when a file is selected', async () => {
+      mockState.rootPath = '/p';
+      mockState.selectedPath = '/p/docs/notes.md';
+      mockFileTree = docsTree;
+
+      const { result } = renderHook(() => useIDEHandlers(mockState));
+      await result.current.handleNewFolder();
+
+      expect(mockState.setNewItemModal).toHaveBeenCalledWith({
+        type: 'folder',
+        parentDir: '/p/docs',
+      });
+    });
+
+    it('does nothing without an open project', async () => {
+      mockState.rootPath = null;
+
+      const { result } = renderHook(() => useIDEHandlers(mockState));
+      await result.current.handleNewFolder();
+
+      expect(mockState.setNewItemModal).not.toHaveBeenCalled();
+    });
+
+    it('creates the folder, refreshes the parent and selects the new folder', async () => {
+      mockState.newItemModal = { type: 'folder', parentDir: '/p' };
+      mockExists.mockResolvedValue(false);
+      mockReadDirectory.mockResolvedValue([]);
+
+      const { result } = renderHook(() => useIDEHandlers(mockState));
+      const error = await result.current.handleCreateNewItem('docs');
+
+      expect(error).toBeNull();
+      expect(mockCreateDirectory).toHaveBeenCalledWith('/p/docs');
+      expect(mockState.setNewItemModal).toHaveBeenCalledWith(null);
+      expect(mockState.selectFile).toHaveBeenCalledWith('/p/docs');
+      expect(mockState.setSelectedPaths).toHaveBeenCalledWith(['/p/docs']);
+      expect(mockState.setSelectionAnchor).toHaveBeenCalledWith('/p/docs');
+    });
+
+    it('returns an error and creates nothing when the name already exists', async () => {
+      mockState.newItemModal = { type: 'folder', parentDir: '/p' };
+      mockExists.mockResolvedValue(true);
+
+      const { result } = renderHook(() => useIDEHandlers(mockState));
+      const error = await result.current.handleCreateNewItem('docs');
+
+      expect(error).toMatch(/already exists/);
+      expect(mockCreateDirectory).not.toHaveBeenCalled();
+      expect(mockState.setNewItemModal).not.toHaveBeenCalledWith(null);
+    });
+
+    it.each(['', '   ', '..', '../evil', 'a/b'])('rejects the invalid name %j', async (name) => {
+      mockState.newItemModal = { type: 'folder', parentDir: '/p' };
+      mockExists.mockResolvedValue(false);
+
+      const { result } = renderHook(() => useIDEHandlers(mockState));
+      const error = await result.current.handleCreateNewItem(name);
+
+      expect(error).toEqual(expect.any(String));
+      expect(mockCreateDirectory).not.toHaveBeenCalled();
+      expect(mockWriteFile).not.toHaveBeenCalled();
+    });
+
+    it('reports a backend failure instead of closing the dialog', async () => {
+      mockState.newItemModal = { type: 'folder', parentDir: '/p' };
+      mockExists.mockResolvedValue(false);
+      mockCreateDirectory.mockRejectedValueOnce(new Error('Permission denied'));
+
+      const { result } = renderHook(() => useIDEHandlers(mockState));
+      const error = await result.current.handleCreateNewItem('docs');
+
+      expect(error).toMatch(/Permission denied/);
+      expect(mockState.setNewItemModal).not.toHaveBeenCalledWith(null);
+    });
+
+    it('does not overwrite an existing file from the New File dialog', async () => {
+      mockState.newItemModal = { type: 'file', parentDir: '/p' };
+      mockExists.mockResolvedValue(true);
+
+      const { result } = renderHook(() => useIDEHandlers(mockState));
+      const error = await result.current.handleCreateNewItem('notes.md');
+
+      expect(error).toMatch(/already exists/);
+      expect(mockWriteFile).not.toHaveBeenCalled();
+    });
+  });
+
   describe('git status on lazy folder expand', () => {
     it('attaches gitStatus to children loaded by expanding a folder', async () => {
       mockState.rootPath = '/p';

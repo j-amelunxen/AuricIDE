@@ -54,8 +54,8 @@ function ExplorerTree({ state, handlers }: LeftSidebarPanelProps) {
       onDeleteSelection={handlers.handleDeleteSelection}
       onRenameRequest={handlers.handleRenameRequest}
       onNewFile={handlers.handleNewFile}
+      onNewFolder={handlers.handleNewFolder}
       onRefresh={handlers.handleRefresh}
-      onOpenFolder={handlers.handleOpenFolder}
       onContextMenu={handlers.handleContextMenu}
       onRootContextMenu={handlers.handleRootContextMenu}
       onMoveNodes={handlers.handleMoveNodes}

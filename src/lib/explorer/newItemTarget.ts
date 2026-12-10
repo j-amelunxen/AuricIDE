@@ -38,3 +38,16 @@ export function newItemParentDir(
   const parent = selectedPath.slice(0, selectedPath.lastIndexOf('/'));
   return parent.length >= root.length ? parent : root;
 }
+
+/**
+ * Why `name` can't be used for a new file or folder directly inside a parent
+ * folder, or `null` when it is fine. A name is one path segment: separators and
+ * `.`/`..` would put the item somewhere other than the chosen folder.
+ */
+export function newItemNameError(name: string): string | null {
+  const trimmed = name.trim();
+  if (!trimmed) return 'Enter a name.';
+  if (trimmed === '.' || trimmed === '..') return `"${trimmed}" is not a valid name.`;
+  if (/[\\/\0]/.test(trimmed)) return 'A name cannot contain slashes.';
+  return null;
+}

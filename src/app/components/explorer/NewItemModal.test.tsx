@@ -79,4 +79,29 @@ describe('NewItemModal', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onCancel).toHaveBeenCalled();
   });
+
+  it('shows the error returned by onConfirm and keeps the dialog open', async () => {
+    const onConfirm = vi.fn().mockResolvedValue('"docs" already exists here.');
+    const user = userEvent.setup();
+    render(<NewItemModal type="folder" onConfirm={onConfirm} onCancel={() => {}} />);
+
+    await user.type(screen.getByRole('textbox'), 'docs');
+    await user.click(screen.getByRole('button', { name: /ok/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('already exists');
+    expect(screen.getByRole('textbox')).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('clears the error once the name is edited', async () => {
+    const onConfirm = vi.fn().mockResolvedValue('nope');
+    const user = userEvent.setup();
+    render(<NewItemModal type="folder" onConfirm={onConfirm} onCancel={() => {}} />);
+
+    await user.type(screen.getByRole('textbox'), 'docs');
+    await user.click(screen.getByRole('button', { name: /ok/i }));
+    await screen.findByRole('alert');
+    await user.type(screen.getByRole('textbox'), '2');
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 });

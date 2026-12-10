@@ -17,7 +17,7 @@ import {
 import { appendGitignoreEntry, toGitignoreEntry } from '@/lib/git/gitignore';
 import { addIgnoredRepo, relativePathForIgnore } from '@/lib/config/ignoredRepos';
 import { loadIgnoredRepos, saveIgnoredRepos } from '@/lib/config/projectConfig';
-import { newItemParentDir } from '@/lib/explorer/newItemTarget';
+import { newItemNameError, newItemParentDir } from '@/lib/explorer/newItemTarget';
 import { emptyExcalidrawSceneJson } from '@/lib/excalidraw/serialize';
 import { copyToClipboard } from '@/lib/tauri/clipboard';
 import { computeBacklinkWarning } from '@/lib/refactoring/backlinkWarning';
@@ -58,15 +58,21 @@ export function useFileMutations(
   confirm: (options: ConfirmRequest) => Promise<boolean>,
   flushPendingWrites?: () => Promise<void>
 ) {
-  const handleNewFile = useCallback(async () => {
-    if (!state.rootPath) return;
-    const parentDir = newItemParentDir(
-      state.rootPath,
-      state.selectedPath,
-      useStore.getState().fileTree ?? []
-    );
-    state.setNewItemModal({ type: 'file', parentDir });
-  }, [state]);
+  const openNewItemModal = useCallback(
+    (type: 'file' | 'folder') => {
+      if (!state.rootPath) return;
+      const parentDir = newItemParentDir(
+        state.rootPath,
+        state.selectedPath,
+        useStore.getState().fileTree ?? []
+      );
+      state.setNewItemModal({ type, parentDir });
+    },
+    [state]
+  );
+
+  const handleNewFile = useCallback(async () => openNewItemModal('file'), [openNewItemModal]);
+  const handleNewFolder = useCallback(async () => openNewItemModal('folder'), [openNewItemModal]);
 
   const handleNewSpec = useCallback(async () => {
     if (!state.rootPath) return;
@@ -363,25 +369,40 @@ export function useFileMutations(
   );
 
   const handleCreateNewItem = useCallback(
-    async (name: string) => {
-      if (!state.newItemModal) return;
-      const fullPath = `${state.newItemModal.parentDir}/${name}`;
+    async (name: string): Promise<string | null> => {
+      if (!state.newItemModal) return null;
+      const nameError = newItemNameError(name);
+      if (nameError) return nameError;
+      const fullPath = `${state.newItemModal.parentDir}/${name.trim()}`;
       const isFolder = state.newItemModal.type === 'folder';
-      if (isFolder) {
-        await createDirectory(fullPath);
-      } else {
-        const seed = name.endsWith('.excalidraw') ? emptyExcalidrawSceneJson() : '';
-        await writeFile(fullPath, seed);
+      try {
+        if (await exists(fullPath)) return `"${name.trim()}" already exists here.`;
+        if (isFolder) {
+          await createDirectory(fullPath);
+        } else {
+          const seed = name.endsWith('.excalidraw') ? emptyExcalidrawSceneJson() : '';
+          await writeFile(fullPath, seed);
+        }
+      } catch (e) {
+        return `Could not create "${name.trim()}": ${e instanceof Error ? e.message : String(e)}`;
       }
       await handleRefresh(state.newItemModal.parentDir);
       state.setNewItemModal(null);
-      if (!isFolder) handleFileSelect(fullPath);
+      if (isFolder) {
+        state.selectFile(fullPath);
+        state.setSelectedPaths([fullPath]);
+        state.setSelectionAnchor(fullPath);
+      } else {
+        handleFileSelect(fullPath);
+      }
+      return null;
     },
     [state, handleRefresh, handleFileSelect]
   );
 
   return {
     handleNewFile,
+    handleNewFolder,
     handleNewSpec,
     handleNewDiagram,
     handleMoveNodes,
