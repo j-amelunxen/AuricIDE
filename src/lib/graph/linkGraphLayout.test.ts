@@ -118,6 +118,58 @@ describe('layoutLinkGraph', () => {
     expect(nodeA!.data.backlinkCount).toBe(1);
   });
 
+  it('places unlinked notes around a connected core in two dimensions', () => {
+    const empty = { outgoingLinks: [], targets: [], fragmentLinks: [], headings: [] };
+    const linkIndex = new Map([
+      ['/project/core.md', { ...empty, targets: ['a.md', 'b.md', 'c.md'] }],
+      ...['a.md', 'b.md', 'c.md'].map((name) => [`/project/${name}`, empty] as const),
+      ...Array.from({ length: 12 }, (_, i) => [`/project/isolated-${i}.md`, empty] as const),
+    ]);
+    const input = makeInput({ linkIndex, allFilePaths: [...linkIndex.keys()] });
+    const { nodes, edges } = layoutLinkGraph(input);
+    const connected = nodes.filter((node) => !node.data.label.startsWith('isolated-'));
+    const isolated = nodes.filter((node) => node.data.label.startsWith('isolated-'));
+    expect(edges).toHaveLength(3);
+
+    for (const axis of ['x', 'y'] as const) {
+      const core = connected.map((node) => node.position[axis]);
+      const outside = isolated.map((node) => node.position[axis]);
+      expect(Math.min(...outside)).toBeLessThan(Math.min(...core));
+      expect(Math.max(...outside)).toBeGreaterThan(Math.max(...core));
+    }
+    expect(layoutLinkGraph(input).nodes).toEqual(nodes);
+  });
+
+  it('keeps same-named notes distinct and connects path-qualified targets to the right file', () => {
+    const empty = { outgoingLinks: [], targets: [], fragmentLinks: [], headings: [] };
+    const linkIndex = new Map([
+      ['/project/index.md', { ...empty, targets: ['architecture/readme.md'] }],
+      ['/project/architecture/readme.md', empty],
+      ['/project/testing/readme.md', empty],
+    ]);
+    const { nodes, edges } = layoutLinkGraph(
+      makeInput({
+        linkIndex,
+        allFilePaths: [...linkIndex.keys()],
+        brokenLinks: new Map([['/project/index.md', ['architecture/readme.md']]]),
+        activeFilePath: '/project/testing/readme.md',
+      })
+    );
+    const readmes = nodes.filter((node) => node.data.label === 'readme.md');
+    expect(readmes.map(({ data }) => data.fullPath).sort()).toEqual([
+      '/project/architecture/readme.md',
+      '/project/testing/readme.md',
+    ]);
+    expect(nodes.filter(({ data }) => data.isActive).map(({ data }) => data.fullPath)).toEqual([
+      '/project/testing/readme.md',
+    ]);
+    expect(edges).toHaveLength(1);
+    expect(nodes.find(({ id }) => id === edges[0].target)?.data.fullPath).toBe(
+      '/project/architecture/readme.md'
+    );
+    expect(nodes.some(({ data }) => data.isBroken)).toBe(false);
+  });
+
   it('does not duplicate nodes', () => {
     const linkIndex = new Map([
       [

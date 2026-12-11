@@ -1,5 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ReactFlowProps } from '@xyflow/react';
+import { layoutLinkGraph } from '@/lib/graph/linkGraphLayout';
+import { readFile } from '@/lib/tauri/fs';
 import { LinkGraphView } from './LinkGraphView';
 
 // Mock zustand store
@@ -19,9 +22,21 @@ vi.mock('@/lib/store', () => ({
 
 // Mock @xyflow/react
 vi.mock('@xyflow/react', () => ({
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  ReactFlow: ({ children, ...props }: any) => (
-    <div data-testid="react-flow" {...props}>
+  ReactFlow: ({ children, nodes, edges, onNodeMouseEnter, onNodeMouseLeave }: ReactFlowProps) => (
+    <div data-testid="react-flow">
+      {nodes?.map((node) => (
+        <button
+          key={node.id}
+          data-opacity={node.style?.opacity ?? 1}
+          onMouseEnter={(event) => onNodeMouseEnter?.(event, node)}
+          onMouseLeave={(event) => onNodeMouseLeave?.(event, node)}
+        >
+          {String(node.data.label)}
+        </button>
+      ))}
+      {edges?.map((edge) => (
+        <span key={edge.id} data-testid={edge.id} data-opacity={edge.style?.opacity ?? 1} />
+      ))}
       {children}
     </div>
   ),
@@ -29,17 +44,44 @@ vi.mock('@xyflow/react', () => ({
   Controls: () => <div data-testid="rf-controls" />,
   MiniMap: () => <div data-testid="rf-minimap" />,
   Handle: ({ type }: { type: string }) => <div data-testid={`handle-${type}`} />,
+  ConnectionMode: { Loose: 'loose' },
   Position: { Left: 'left', Right: 'right', Top: 'top', Bottom: 'bottom' },
 }));
 
 // Mock linkGraphLayout
 vi.mock('@/lib/graph/linkGraphLayout', () => ({
+  LINK_GRAPH_NODE_WIDTH: 180,
+  LINK_GRAPH_NODE_HEIGHT: 58,
   layoutLinkGraph: vi.fn(() => ({ nodes: [], edges: [] })),
 }));
+vi.mock('@/lib/tauri/fs', () => ({ readFile: vi.fn() }));
+
+function showNotes() {
+  vi.mocked(layoutLinkGraph).mockReturnValue({
+    nodes: ['goals.md', 'roadmap.md', 'appendix.md'].map((name, i) => ({
+      id: name,
+      type: 'linkGraph',
+      position: { x: 100 * i, y: 120 * i },
+      data: {
+        label: name,
+        fullPath: `/p/${name}`,
+        isActive: false,
+        isBroken: false,
+        linkCount: 0,
+        backlinkCount: 0,
+      },
+    })),
+    edges: [
+      { id: 'to-goals', source: 'roadmap.md', target: 'goals.md' },
+      { id: 'away-from-goals', source: 'roadmap.md', target: 'appendix.md' },
+    ],
+  });
+}
 
 describe('LinkGraphView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(layoutLinkGraph).mockReturnValue({ nodes: [], edges: [] });
     activeTab.id = null;
   });
 
@@ -107,5 +149,54 @@ describe('LinkGraphView', () => {
     render(<LinkGraphView />);
     expect(screen.getByTestId('react-flow')).toBeDefined();
     expect(screen.getByText('1 nodes')).toBeDefined();
+  });
+
+  it('dims non-matches while retaining notes and edges for context', () => {
+    showNotes();
+    render(<LinkGraphView />);
+    const search = screen.getByTestId('link-graph-search');
+    fireEvent.change(search, { target: { value: '  GOAL ' } });
+    expect(screen.getByRole('button', { name: 'goals.md' })).toHaveAttribute('data-opacity', '1');
+    const roadmap = screen.getByRole('button', { name: 'roadmap.md' });
+    expect(roadmap).not.toHaveAttribute('data-opacity', '1');
+    expect(screen.getByTestId('to-goals')).toHaveAttribute('data-opacity', '1');
+    expect(screen.getByTestId('away-from-goals')).not.toHaveAttribute('data-opacity', '1');
+    expect(screen.getByText('1 of 3 nodes match')).toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: '' } });
+    expect(roadmap).toHaveAttribute('data-opacity', '1');
+    expect(screen.getByTestId('away-from-goals')).toHaveAttribute('data-opacity', '1');
+    expect(readFile).not.toHaveBeenCalled();
+  });
+
+  it('finds a note by its body when Include note contents is enabled', async () => {
+    showNotes();
+    vi.mocked(readFile).mockImplementation(async (path) =>
+      path.endsWith('roadmap.md') ? 'The next GOAL is ready.' : 'Background.'
+    );
+    render(<LinkGraphView />);
+    fireEvent.change(screen.getByTestId('link-graph-search'), { target: { value: 'goal' } });
+    const roadmap = screen.getByRole('button', { name: 'roadmap.md' });
+    expect(roadmap).not.toHaveAttribute('data-opacity', '1');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Include note contents' }));
+    await waitFor(() => expect(roadmap).toHaveAttribute('data-opacity', '1'));
+    expect(screen.getByText('2 of 3 nodes match')).toBeInTheDocument();
+  });
+
+  it('lets the pointer move from the node into its scrollable note preview', async () => {
+    showNotes();
+    vi.mocked(readFile).mockResolvedValue('# Roadmap\n\nWork in progress.');
+    render(<LinkGraphView />);
+    const note = screen.getByRole('button', { name: 'roadmap.md' });
+    fireEvent.mouseEnter(note);
+    expect(await screen.findByText('Work in progress.')).toBeInTheDocument();
+    expect(readFile).toHaveBeenCalledWith('/p/roadmap.md');
+
+    const preview = screen.getByRole('region', { name: 'Preview of roadmap.md' });
+    fireEvent.mouseLeave(note);
+    fireEvent.mouseEnter(preview);
+    expect(preview).toBeInTheDocument();
+    fireEvent.mouseLeave(preview);
+    await waitFor(() => expect(preview).not.toBeInTheDocument());
   });
 });

@@ -2,13 +2,17 @@
 
 import { memo } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
-import type { LinkGraphNodeData } from '@/lib/graph/linkGraphLayout';
+import {
+  LINK_GRAPH_NODE_HEIGHT,
+  LINK_GRAPH_NODE_WIDTH,
+  type LinkGraphNodeData,
+} from '@/lib/graph/linkGraphLayout';
 import { AuricIcon } from '@/app/components/ui/AuricIcon';
 
 type LinkGraphNodeProps = NodeProps & { data: LinkGraphNodeData };
 
 function LinkGraphNodeBase({ data }: LinkGraphNodeProps) {
-  const { label, isActive, isBroken, linkCount, backlinkCount } = data;
+  const { label, fullPath, isActive, isBroken, linkCount, backlinkCount } = data;
 
   let borderClass = 'border-[#2a3b4d]';
   let extraClass = '';
@@ -24,21 +28,16 @@ function LinkGraphNodeBase({ data }: LinkGraphNodeProps) {
   return (
     <div
       data-testid="link-graph-node"
-      className={`rounded-lg bg-[#16202c] border px-4 py-2 font-mono text-xs text-[#e2e8f0] cursor-pointer transition duration-150 hover:border-primary/40 hover:shadow-[0_0_8px_rgba(var(--primary-rgb),0.2)] ${borderClass} ${extraClass}`}
-      style={{ minWidth: 100 }}
+      title={fullPath ?? label}
+      className={`flex cursor-pointer flex-col justify-center rounded-lg border bg-[#16202c] px-3 py-2 font-mono text-xs text-[#e2e8f0] transition duration-150 hover:border-primary/40 hover:shadow-[0_0_8px_rgba(var(--primary-rgb),0.2)] ${borderClass} ${extraClass}`}
+      style={{ width: LINK_GRAPH_NODE_WIDTH, height: LINK_GRAPH_NODE_HEIGHT }}
     >
-      <Handle
-        type="target"
-        position={Position.Left}
-        className="!bg-primary !border-surface !w-2 !h-2"
-      />
-
       <div className="flex items-center gap-2">
         <AuricIcon
           name={isBroken ? 'broken_image' : 'description'}
           className="text-sm text-primary-light"
         />
-        <span className="truncate max-w-[140px] font-medium">{label}</span>
+        <span className="min-w-0 truncate font-medium">{label}</span>
       </div>
 
       {(linkCount > 0 || backlinkCount > 0) && (
@@ -58,11 +57,15 @@ function LinkGraphNodeBase({ data }: LinkGraphNodeProps) {
         </div>
       )}
 
-      <Handle
-        type="source"
-        position={Position.Right}
-        className="!bg-primary !border-surface !w-2 !h-2"
-      />
+      {Object.values(Position).map((position) => (
+        <Handle
+          key={position}
+          id={position}
+          type="source"
+          position={position}
+          className="!opacity-0"
+        />
+      ))}
     </div>
   );
 }
