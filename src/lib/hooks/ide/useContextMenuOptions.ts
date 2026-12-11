@@ -6,19 +6,10 @@ import { useCallback, useMemo, type MouseEvent } from 'react';
 import type { FileTreeNode } from '@/lib/explorer/fileTree';
 import { findNode } from '@/lib/explorer/fileTree';
 import { openFileComparison } from '@/lib/compare/compareFiles';
-import { revealInFileManager } from '@/lib/tauri/opener';
+import { revealInFileManager, revealInFileManagerLabel } from '@/lib/tauri/opener';
 import { toGitignoreEntry } from '@/lib/git/gitignore';
 import type { ContextMenuOption } from '@/lib/ui/contextMenu';
 import type { IDEState } from './liveIDEState';
-
-/** Label matches each OS's own file manager, following VS Code's convention. */
-function revealInFileManagerLabel(): string {
-  if (typeof window === 'undefined') return 'Reveal in File Manager';
-  const platform = window.navigator.platform;
-  if (platform.includes('Mac')) return 'Reveal in Finder';
-  if (platform.includes('Win')) return 'Reveal in File Explorer';
-  return 'Show in File Manager';
-}
 
 function isFilePair(paths: string[], tree: FileTreeNode[]): boolean {
   return paths.length === 2 && paths.every((path) => findNode(tree, path)?.isDirectory === false);

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { fuzzyMatch } from '@/lib/commands/fuzzy';
 import { APP_CONFIG_KEYS, readAppPref, writeAppPref } from '@/lib/config/appConfig';
 import {
   parseQuickAccessSort,
@@ -35,6 +36,7 @@ import { copyToClipboard } from '@/lib/tauri/clipboard';
  * a list. The rest stay one click away in the settings dialog.
  */
 const MAX_MENU_SKILLS = 8;
+const INITIAL_PROJECT_LIMIT = 20;
 
 /**
  * Shown by whoever owns the header above the tiles, because removing is not
@@ -84,6 +86,8 @@ export function QuickAccess({
   const [wheelPath, setWheelPath] = useState<string | null>(null);
   const [descriptionPath, setDescriptionPath] = useState<string | null>(null);
   const [dragPath, setDragPath] = useState<string | null>(null);
+  const [projectFilter, setProjectFilter] = useState('');
+  const [showAll, setShowAll] = useState(false);
   const [sort, setSort] = useState<QuickAccessSort>(() =>
     parseQuickAccessSort(readAppPref(APP_CONFIG_KEYS.quickAccessSort))
   );
@@ -155,10 +159,17 @@ export function QuickAccess({
 
   const { dock, rest } = splitDock(starredProjects);
   const sortedProjects = sortQuickAccessProjects(rest, sort, gridOrder);
+  const query = projectFilter.trim();
+  const matchingProjects = query
+    ? sortedProjects.filter((project) => fuzzyMatch(project.name, query) !== null)
+    : sortedProjects;
+  const visibleProjects = showAll
+    ? matchingProjects
+    : matchingProjects.slice(0, INITIAL_PROJECT_LIMIT);
 
   /** The keyboard-and-menu way to do what dragging a grid tile does, one place at a time. */
   const contextMenuMoveOptions = (): ContextMenuOption[] => {
-    const paths = sortedProjects.map((project) => project.path);
+    const paths = visibleProjects.map((project) => project.path);
     const index = paths.indexOf(contextMenu?.path ?? '');
     if (index === -1) return [];
     const neighbour = (offset: -1 | 1) => paths[index + offset];
@@ -388,44 +399,70 @@ export function QuickAccess({
         className={`${PROJECT_TILE_GRID} items-start overflow-visible`}
         {...gridDropZone}
       >
-        {starredProjects.length > 1 && (
-          <div
-            role="group"
-            aria-label="Sort projects"
-            data-testid="quick-access-sort"
-            className="flex w-full basis-full items-center justify-end gap-0.5"
-          >
-            <span className="mr-1 text-[9px] font-bold uppercase tracking-[0.16em] text-foreground-muted/50">
-              Sort
-            </span>
-            {(
-              [
-                ['name', 'Name'],
-                ['badge', 'Badge'],
-                ['custom', 'Custom'],
-              ] as const
-            ).map(([option, label]) => {
-              const selected = option === sort;
-              return (
-                <button
-                  key={option}
-                  type="button"
-                  data-testid={`quick-access-sort-${option}`}
-                  aria-pressed={selected}
-                  onClick={() => chooseSort(option)}
-                  className={`rounded-md px-2 py-1 text-[10px] font-medium transition-[color,background-color,transform] duration-150 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-light ${
-                    selected
-                      ? 'bg-primary/15 text-primary-light'
-                      : 'text-foreground-muted hover:bg-white/5 hover:text-foreground'
-                  }`}
-                >
-                  {label}
-                </button>
-              );
-            })}
+        {(sortedProjects.length > 0 || projectFilter !== '' || starredProjects.length > 1) && (
+          <div className="flex w-full basis-full flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            {(sortedProjects.length > 0 || projectFilter !== '') && (
+              <label className="relative min-w-0 max-w-full">
+                <AuricIcon
+                  name="search"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-sm text-foreground-muted"
+                />
+                <input
+                  type="search"
+                  aria-label="Filter projects"
+                  placeholder="Filter projects…"
+                  value={projectFilter}
+                  onChange={(event) => setProjectFilter(event.target.value)}
+                  className="h-8 w-48 max-w-full rounded-lg border border-white/10 bg-white/[0.03] pr-2.5 pl-8 text-xs text-foreground placeholder:text-foreground-muted"
+                />
+              </label>
+            )}
+            {starredProjects.length > 1 && (
+              <div
+                role="group"
+                aria-label="Sort projects"
+                data-testid="quick-access-sort"
+                className="ml-auto flex flex-wrap items-center justify-end gap-0.5"
+              >
+                <span className="mr-1 text-[9px] font-bold uppercase tracking-[0.16em] text-foreground-muted/50">
+                  Sort
+                </span>
+                {(
+                  [
+                    ['name', 'Name'],
+                    ['badge', 'Badge'],
+                    ['custom', 'Custom'],
+                  ] as const
+                ).map(([option, label]) => {
+                  const selected = option === sort;
+                  return (
+                    <button
+                      key={option}
+                      type="button"
+                      data-testid={`quick-access-sort-${option}`}
+                      aria-pressed={selected}
+                      onClick={() => chooseSort(option)}
+                      className={`rounded-md px-2 py-1 text-[10px] font-medium transition-[color,background-color,transform] duration-150 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-light ${
+                        selected
+                          ? 'bg-primary/15 text-primary-light'
+                          : 'text-foreground-muted hover:bg-white/5 hover:text-foreground'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
-        {sortedProjects.map((project) => renderTile(project, false))}
+        {visibleProjects.map((project) => renderTile(project, false))}
+        {query && matchingProjects.length === 0 && (
+          <p role="status" className="w-full text-center text-xs text-foreground-muted">
+            No matching projects.
+          </p>
+        )}
         {canStarCurrent && (
           <div className="flex w-20 flex-col items-center gap-1.5 quick-access-tile-enter">
             <button
@@ -444,6 +481,18 @@ export function QuickAccess({
             <span className="max-w-full truncate text-[10px] font-medium text-foreground-muted">
               {starredProjects.length === 0 ? 'Star this' : 'Add'}
             </span>
+          </div>
+        )}
+        {matchingProjects.length > INITIAL_PROJECT_LIMIT && (
+          <div className="flex w-full basis-full justify-center">
+            <button
+              type="button"
+              aria-expanded={showAll}
+              onClick={() => setShowAll((expanded) => !expanded)}
+              className="rounded-md border border-white/10 px-3 py-1.5 text-xs font-medium text-foreground-muted hover:border-white/20 hover:bg-white/5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-light"
+            >
+              {showAll ? 'Show Less' : `Show All (${matchingProjects.length})`}
+            </button>
           </div>
         )}
       </div>

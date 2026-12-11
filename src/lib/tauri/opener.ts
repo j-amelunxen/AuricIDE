@@ -15,6 +15,15 @@ export async function openExternalUrl(url: string): Promise<void> {
   }
 }
 
+/** Label matches each OS's own file manager, following VS Code's convention. */
+export function revealInFileManagerLabel(): string {
+  if (typeof window === 'undefined') return 'Reveal in File Manager';
+  const platform = window.navigator.platform;
+  if (platform.includes('Mac')) return 'Reveal in Finder';
+  if (platform.includes('Win')) return 'Reveal in File Explorer';
+  return 'Show in File Manager';
+}
+
 /** Reveals `path` in the OS file manager (Finder / Explorer / file manager) via tauri-plugin-opener. */
 export async function revealInFileManager(path: string): Promise<void> {
   const { revealItemInDir } = await import('@tauri-apps/plugin-opener');

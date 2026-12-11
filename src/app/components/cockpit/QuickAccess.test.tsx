@@ -77,6 +77,56 @@ describe('QuickAccess', () => {
     expect(onSwitchProject).toHaveBeenCalledWith('/a/website');
   });
 
+  it('finds a project beyond the first 20 by an approximate name and keeps the dock visible', () => {
+    const projects = Array.from({ length: 20 }, (_, i) => ({
+      path: `/work/project-${i}`,
+      name: `Project ${i}`,
+      starredAt: i,
+    }));
+    useStore.setState({
+      starredProjects: [
+        ...projects,
+        { path: '/work/release-desk', name: 'Release Desk', starredAt: 20 },
+        { path: '/work/pinned', name: 'Pinned', starredAt: 21, dockIndex: 0 },
+      ],
+    });
+    const onSwitchProject = vi.fn();
+    render(<QuickAccess currentPath={null} onSwitchProject={onSwitchProject} />);
+    const row = within(screen.getByTestId('quick-access-row'));
+    const dock = within(screen.getByRole('group', { name: 'Dock' }));
+    expect(row.getAllByTestId(/^quick-access-tile-/)).toHaveLength(20);
+    expect(row.queryByRole('button', { name: 'Switch to Release Desk' })).toBeNull();
+
+    const search = screen.getByRole('searchbox', { name: 'Filter projects' });
+    fireEvent.change(search, { target: { value: '  RlDk  ' } });
+    expect(row.getAllByTestId(/^quick-access-tile-/)).toHaveLength(1);
+    fireEvent.click(row.getByRole('button', { name: 'Switch to Release Desk' }));
+    expect(onSwitchProject).toHaveBeenCalledWith('/work/release-desk');
+    expect(dock.getByRole('button', { name: 'Switch to Pinned' })).toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: 'zzzz' } });
+    expect(row.queryByTestId(/^quick-access-tile-/)).toBeNull();
+    expect(row.getByRole('status')).toHaveTextContent('No matching projects.');
+    fireEvent.change(search, { target: { value: '' } });
+    expect(row.getAllByTestId(/^quick-access-tile-/)).toHaveLength(20);
+  });
+
+  it('lets the user show all projects and return to 20', () => {
+    useStore.setState({
+      starredProjects: Array.from({ length: 22 }, (_, i) => ({
+        path: `/work/project-${i}`,
+        name: `Project ${i}`,
+        starredAt: i,
+      })),
+    });
+    render(<QuickAccess currentPath={null} />);
+    const row = within(screen.getByTestId('quick-access-row'));
+    fireEvent.click(screen.getByRole('button', { name: 'Show All (22)' }));
+    expect(row.getAllByTestId(/^quick-access-tile-/)).toHaveLength(22);
+    fireEvent.click(screen.getByRole('button', { name: 'Show Less' }));
+    expect(row.getAllByTestId(/^quick-access-tile-/)).toHaveLength(20);
+  });
+
   it('does not switch when clicking the already-active project', () => {
     const onSwitchProject = vi.fn();
     useStore.setState({

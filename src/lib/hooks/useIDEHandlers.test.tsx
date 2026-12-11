@@ -44,7 +44,8 @@ vi.mock('@/lib/tauri/fs', () => ({
 
 const mockRevealInFileManager = vi.fn();
 const mockOpenExternalUrl = vi.fn();
-vi.mock('@/lib/tauri/opener', () => ({
+vi.mock('@/lib/tauri/opener', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/tauri/opener')>()),
   revealInFileManager: (...args: unknown[]) => mockRevealInFileManager(...args),
   openExternalUrl: (...args: unknown[]) => mockOpenExternalUrl(...args),
 }));

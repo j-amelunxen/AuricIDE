@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { liveSupervisorOfManager, managerStatus } from '@/lib/agents/managerStatus';
-import { managerInstructionsPath } from '@/lib/agents/managerFolder';
+import { managerInstructionsPath, managerRunPath } from '@/lib/agents/managerFolder';
 import { requestShowSupervisorRuns } from '@/lib/agents/showSupervisorRuns';
 import { runningSupervisors } from '@/lib/agents/supervisorLaunch';
 import { useNowWhen } from '@/lib/hooks/useNow';
@@ -11,6 +11,7 @@ import { useProjectManagers } from '@/lib/hooks/useProjectManagers';
 import { managersForQuickAccess } from '@/lib/quickAccess/managerPresentation';
 import { useManagerPresentations } from '@/lib/quickAccess/useManagerPresentations';
 import { useStore } from '@/lib/store';
+import { revealInFileManager, revealInFileManagerLabel } from '@/lib/tauri/opener';
 import { managerArchive, type SupervisorManager } from '@/lib/tauri/supervisorManagers';
 import { FOLDER_MISSING_SENTENCE, openFileInEditor } from '@/app/components/agents/managerFiles';
 import { useAskManager } from '@/app/components/agents/useAskManager';
@@ -76,6 +77,16 @@ export function ManagerTiles({ onOpenSettings, onSelectAgent }: SupervisorTilePr
     }
   };
 
+  const revealFolder = async (manager: SupervisorManager) => {
+    try {
+      const path = await managerRunPath(manager);
+      if (!path) throw new Error('its folder is gone');
+      await revealInFileManager(path);
+    } catch (cause) {
+      showToast(`Could not reveal the folder for ${manager.name}: ${detailOf(cause)}`, 'error');
+    }
+  };
+
   const menuOptions = (manager: SupervisorManager): ContextMenuOption[] => {
     const archiveItem: ContextMenuOption = {
       label: 'Archive…',
@@ -90,6 +101,11 @@ export function ManagerTiles({ onOpenSettings, onSelectAgent }: SupervisorTilePr
         label: 'Edit Instructions',
         icon: 'edit',
         action: () => void editInstructions(manager),
+      },
+      {
+        label: revealInFileManagerLabel(),
+        icon: 'folder_open',
+        action: () => void revealFolder(manager),
       },
       ...(projectOpen
         ? [{ label: 'Show in Runs', icon: 'history', action: requestShowSupervisorRuns }]

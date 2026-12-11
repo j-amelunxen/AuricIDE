@@ -33,7 +33,11 @@ vi.mock('@/lib/tauri/supervisorManagers', () => ({
   MANAGERS_CHANGED_EVENT: 'auric:managers-changed',
 }));
 vi.mock('@/lib/tauri/supervisorRuns', () => ({ supervisorRunsList }));
-vi.mock('@/lib/tauri/opener', () => ({ revealInFileManager, openPathInDefaultApp }));
+vi.mock('@/lib/tauri/opener', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/tauri/opener')>()),
+  revealInFileManager,
+  openPathInDefaultApp,
+}));
 vi.mock('@/lib/agents/openSupervisor', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/agents/openSupervisor')>()),
   openManager,
@@ -79,7 +83,7 @@ describe('Project Manager tiles', () => {
     managerRegistry.mockReset();
     managerArchive.mockClear();
     openManager.mockClear();
-    revealInFileManager.mockClear();
+    revealInFileManager.mockReset().mockResolvedValue(undefined);
     openPathInDefaultApp.mockClear();
     managerMemory.mockReset().mockResolvedValue({ lastSession: null });
     supervisorRunsList.mockReset().mockResolvedValue([]);
@@ -171,14 +175,22 @@ describe('Project Manager tiles', () => {
       return screen.getByRole('menu');
     }
 
-    it('offers open first, then ask, instructions, runs and archive', async () => {
+    it('offers open first, then ask, instructions, the folder, runs and archive', async () => {
+      vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
       useStore.setState({ rootPath: '/Users/dev/project' });
       const menu = await openMenu();
       expect(
         within(menu)
           .getAllByRole('menuitem')
           .map((item) => item.textContent)
-      ).toEqual(['Open', 'Ask Release Desk…', 'Edit Instructions', 'Show in Runs', 'Archive…']);
+      ).toEqual([
+        'Open',
+        'Ask Release Desk…',
+        'Edit Instructions',
+        'Reveal in Finder',
+        'Show in Runs',
+        'Archive…',
+      ]);
     });
 
     it('asks a stopped manager through the sheet', async () => {
@@ -224,14 +236,43 @@ describe('Project Manager tiles', () => {
       expect(heard).toHaveBeenCalledTimes(1);
     });
 
-    const INSTRUCTIONS = '/Users/dev/.auric/supervisors/2026-10-21_release-desk/INSTRUCTIONS.md';
+    const RUN_FOLDER = '/Users/dev/.auric/supervisors/2026-10-21_release-desk';
+    const INSTRUCTIONS = `${RUN_FOLDER}/INSTRUCTIONS.md`;
     const folderListed = () =>
       supervisorRunsList.mockResolvedValue([
         {
           name: '2026-10-21_release-desk',
-          path: '/Users/dev/.auric/supervisors/2026-10-21_release-desk',
+          path: RUN_FOLDER,
         },
       ]);
+
+    it('reveals the registered supervisor folder without an open project', async () => {
+      vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('Win32');
+      folderListed();
+      fireEvent.click(
+        within(await openMenu()).getByRole('menuitem', { name: 'Reveal in File Explorer' })
+      );
+      await waitFor(() => expect(revealInFileManager).toHaveBeenCalledWith(RUN_FOLDER));
+    });
+
+    it('reports a missing supervisor folder without invoking the file manager', async () => {
+      vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
+      fireEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'Reveal in Finder' }));
+      await waitFor(() =>
+        expect(useStore.getState().toasts.at(-1)?.message).toContain('its folder is gone')
+      );
+      expect(revealInFileManager).not.toHaveBeenCalled();
+    });
+
+    it('reports when the file manager rejects the reveal', async () => {
+      vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
+      folderListed();
+      revealInFileManager.mockRejectedValueOnce(new Error('File manager unavailable'));
+      fireEvent.click(within(await openMenu()).getByRole('menuitem', { name: 'Reveal in Finder' }));
+      await waitFor(() =>
+        expect(useStore.getState().toasts.at(-1)?.message).toContain('File manager unavailable')
+      );
+    });
 
     it('opens the instructions as a tab when a project is open', async () => {
       useStore.setState({ rootPath: '/Users/dev/project' });
