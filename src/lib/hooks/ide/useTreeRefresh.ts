@@ -148,11 +148,9 @@ export function useTreeRefresh(
         const request = ++rootRefresh.current;
         const isCurrent = () =>
           rootRefresh.current === request && useStore.getState().rootPath === path;
-        const opening = !!isRoot && useStore.getState().fileTree.length === 0;
         const listing = perfBreadcrumbs.span(
           'read-explorer-root',
-          () =>
-            opening ? readDirectory(path, { cachedFolderDatesOnly: true }) : readDirectory(path),
+          () => readDirectory(path, { cachedFolderDatesOnly: true }),
           (entries) => ({ entries: entries.length })
         );
         const indexes = refreshProjectIndexes(path, FULL, isCurrent, () => {
@@ -162,25 +160,16 @@ export function useTreeRefresh(
         });
         // A ready listing is usable before Git discovery and indexing finish.
         // Reconcile Git badges against the live tree so expansions survive.
+        // Folder dates arrive later, on `folder-dates-ready`, from the cache.
         const entries = await listing;
         if (isCurrent()) applyRootEntries(entries);
-        const folderDates =
-          opening && isCurrent() && entries.some((entry) => entry.isDirectory)
-            ? perfBreadcrumbs
-                .span('read-explorer-folder-dates', () => readDirectory(path))
-                .then((datedEntries) => {
-                  if (!isCurrent()) return;
-                  const tree = useStore.getState().fileTree;
-                  const dated = applyFolderDates(tree, datedEntries);
-                  if (dated !== tree) state.setFileTree(dated);
-                })
-                .catch(() => undefined)
-            : Promise.resolve();
-        await Promise.all([indexes, folderDates]);
+        await indexes;
         return entries;
       } else {
         const root = useStore.getState().rootPath;
-        const entries = await readDirectory(path);
+        // Same shallow read as expand. The seed walk owns subtree dates;
+        // a refresh must not start a second one while that pass is open.
+        const entries = await readDirectory(path, { cachedFolderDatesOnly: true });
         if (root !== useStore.getState().rootPath) return entries;
         const existing = findNodeByPath(useStore.getState().fileTree ?? [], path)?.children ?? [];
         const { nodes, changed } = buildNodes(entries, existing, badgeResolver());
@@ -190,6 +179,32 @@ export function useTreeRefresh(
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the helpers read the store, not render scope
     [state, refreshProjectIndexes]
+  );
+
+  const handleFolderDatesReady = useCallback(
+    async (root: string): Promise<void> => {
+      if (!root || useStore.getState().rootPath !== root) return;
+      const request = rootRefresh.current;
+      const isCurrent = () =>
+        rootRefresh.current === request && useStore.getState().rootPath === root;
+
+      // Deepest first, one at a time. A parent rewrite must see children that
+      // already carry their dates. These reads are shallow cache lookups.
+      const loaded = [...collectLoadedDirs(useStore.getState().fileTree ?? [])].reverse();
+      for (const dir of loaded) {
+        if (!isCurrent()) return;
+        await handleRefresh(dir);
+      }
+      if (!isCurrent()) return;
+      const entries = await perfBreadcrumbs.span('read-explorer-folder-dates', () =>
+        readDirectory(root, { cachedFolderDatesOnly: true })
+      );
+      if (!isCurrent()) return;
+      const tree = useStore.getState().fileTree ?? [];
+      const dated = applyFolderDates(tree, entries);
+      if (dated !== tree) state.setFileTree(dated);
+    },
+    [handleRefresh, state]
   );
 
   const refreshChangedDirs = async ({ dirs, summary }: TreeChange): Promise<void> => {
@@ -202,7 +217,7 @@ export function useTreeRefresh(
 
     if (touchesRoot) {
       await perfBreadcrumbs.span('root-refresh', async () => {
-        const entries = await readDirectory(rootPath);
+        const entries = await readDirectory(rootPath, { cachedFolderDatesOnly: true });
         if (!isCurrent()) return;
         // Repos are rediscovered only when the root's own entries changed —
         // saving `.gitignore` in place does not add or remove a repository.
@@ -268,6 +283,7 @@ export function useTreeRefresh(
     leaveWorkPlace,
     handleRefresh,
     handleRefreshDirs,
+    handleFolderDatesReady,
     handleCloseProject,
   };
 }

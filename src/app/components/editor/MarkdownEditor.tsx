@@ -129,6 +129,7 @@ export function MarkdownEditor({
     onCursorChangeRef.current = onCursorChange;
   }, [onCursorChange]);
 
+  const lastEmittedContentRef = useRef(content);
   const compartments = useRef<Record<string, Compartment>>({
     language: new Compartment(),
     nlp: new Compartment(),
@@ -157,7 +158,9 @@ export function MarkdownEditor({
       compartments: compartments.current,
       onUpdate: (update) => {
         if (update.docChanged && !isExternalContentSync(update) && onChangeRef.current) {
-          onChangeRef.current(update.state.doc.toString());
+          const text = update.state.doc.toString();
+          lastEmittedContentRef.current = text;
+          onChangeRef.current(text);
         }
         if (update.selectionSet) {
           const main = update.state.selection.main;
@@ -315,7 +318,10 @@ export function MarkdownEditor({
   }, [lintConfig, filePath]);
 
   useEffect(() => {
-    if (viewRef.current && content !== viewRef.current.state.doc.toString()) {
+    if (!viewRef.current) return;
+    if (content === lastEmittedContentRef.current) return;
+    lastEmittedContentRef.current = content;
+    if (content !== viewRef.current.state.doc.toString()) {
       const view = viewRef.current;
       for (const spec of externalContentReplacement(view.state, content)) view.dispatch(spec);
     }

@@ -92,7 +92,11 @@ export function XtermTerminal({ id, cwd, initialCommand, projectShell }: XtermTe
       undefined,
       () => document.visibilityState !== 'hidden' && isRendered(container)
     );
+    let sessionCleanup: (() => void) | undefined;
+    let isMounted = true;
+
     const writeTerm = (data: string) => {
+      if (!isMounted) return;
       term.write(data);
       keepAlive.nudge();
     };
@@ -155,24 +159,37 @@ export function XtermTerminal({ id, cwd, initialCommand, projectShell }: XtermTe
         return;
       }
 
+      let unsubOut: (() => void) | undefined;
+      let unsubErr: (() => void) | undefined;
       try {
         await spawnShell(id, initialCommand || 'bash', [], cwd, term.rows, term.cols);
+        if (!isMounted) return;
         setIsInitialized(true);
 
-        const unsubOut = await onTerminalOut(id, (data) => writeTerm(data));
-        const unsubErr = await onTerminalErr(id, (data) => writeTerm(data));
-
-        return () => {
+        unsubOut = await onTerminalOut(id, (data) => writeTerm(data));
+        if (!isMounted) {
+          unsubOut();
+          return;
+        }
+        unsubErr = await onTerminalErr(id, (data) => writeTerm(data));
+        if (!isMounted) {
           unsubOut();
           unsubErr();
+          return;
+        }
+
+        return () => {
+          unsubOut?.();
+          unsubErr?.();
         };
       } catch (err) {
-        term.write(`\r\n\x1b[31mFailed to connect to terminal: ${err}\x1b[0m\r\n`);
+        unsubOut?.();
+        unsubErr?.();
+        if (isMounted) {
+          term.write(`\r\n\x1b[31mFailed to connect to terminal: ${err}\x1b[0m\r\n`);
+        }
       }
     };
-
-    let sessionCleanup: (() => void) | undefined;
-    let isMounted = true;
 
     // Wait for the first browser paint so the container has its final CSS dimensions,
     // then fit the terminal and spawn the shell with the correct cols/rows.

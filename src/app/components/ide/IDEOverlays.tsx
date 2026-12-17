@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect } from 'react';
+import dynamic from 'next/dynamic';
+import { memo, useEffect } from 'react';
 import { CommandPalette } from '@/app/components/ide/CommandPalette';
 import { ContextMenu } from '@/app/components/ui/ContextMenu';
 import type { ContextMenuOption } from '@/lib/ui/contextMenu';
@@ -17,8 +18,12 @@ import { ImportSpecDialog } from '@/app/components/agents/ImportSpecDialog';
 import { GenerateDiagramDialog } from '@/app/components/agents/GenerateDiagramDialog';
 import { AgentTerminalModal } from '@/app/components/agents/AgentTerminalModal';
 import { AgentWindowHostBridge } from '@/app/components/agents/AgentWindowHostBridge';
-import { LinkGraphModal } from '@/app/components/graph/LinkGraphModal';
 import { BlueprintsGallery } from '@/app/components/blueprints/BlueprintsGallery';
+
+const LinkGraphModal = dynamic(
+  () => import('@/app/components/graph/LinkGraphModal').then((m) => m.LinkGraphModal),
+  { ssr: false }
+);
 import { AgentConsole } from '@/app/components/console/AgentConsole';
 import { PerformanceMonitor } from '@/app/components/dev/PerformanceMonitor';
 import type { FileTreeNode } from '@/lib/explorer/fileTree';
@@ -110,7 +115,7 @@ interface IDEOverlaysProps {
 /** Stable empty list, so the selector below does not hand back a new array. */
 const NO_AGENTS: AgentInfo[] = [];
 
-export function IDEOverlays({
+export const IDEOverlays = memo(function IDEOverlays({
   spawnDialogOpen,
   setSpawnDialogOpen,
   initialAgentTask,
@@ -237,11 +242,13 @@ export function IDEOverlays({
         onGenerate={handleSpawnNewAgent}
         folderPath={diagramDialogFolder ?? ''}
       />
-      <LinkGraphModal
-        isOpen={linkGraphModalOpen}
-        onClose={() => setLinkGraphModalOpen(false)}
-        onFileSelect={handleFileSelect}
-      />
+      {linkGraphModalOpen && (
+        <LinkGraphModal
+          isOpen={linkGraphModalOpen}
+          onClose={() => setLinkGraphModalOpen(false)}
+          onFileSelect={handleFileSelect}
+        />
+      )}
       <BlueprintsGallery />
       {/* Command Center, Agent Console and the terminal all share the
           z-[var(--z-tool)] layer, so DOM order — not z-index — decides which
@@ -333,4 +340,4 @@ export function IDEOverlays({
       <PerformanceMonitor />
     </>
   );
-}
+});

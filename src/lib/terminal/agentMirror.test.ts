@@ -5,6 +5,7 @@ import { Terminal } from '@xterm/headless';
 import {
   agentMirrorResized,
   agentMirrorSize,
+  disposeAgentMirror,
   disposeAllAgentMirrors,
   MIRROR_PARSE_BYTES,
   onAgentPtyResize,
@@ -426,5 +427,31 @@ describe('mouse encoding in a restored screen', () => {
     resizeAgentMirror('a1', 30, 100);
     await expectLiveTerminal('a1');
     expect(await modeIn((await snapshotAgentScreen('a1'))!.data, 1006)).toBe('\x1b[?1006;1$y');
+  });
+
+  it('disposeAgentMirror drops pendingSizes even when no mirror existed yet', async () => {
+    resizeAgentMirror('ghost', 40, 120);
+    disposeAgentMirror('ghost');
+
+    useStore.getState().appendAgentLog('ghost', 'hi');
+    expect(agentMirrorSize('ghost')).toEqual({ cols: 80, rows: 24 });
+  });
+
+  it('sweeps a seeded awaitingLog mirror when the agent leaves the roster', async () => {
+    const idleAgent = {
+      id: 'a-seed',
+      name: 'A',
+      model: 'm',
+      provider: 'claude',
+      status: 'idle' as const,
+      startedAt: 0,
+    };
+    useStore.setState({ agents: [idleAgent], agentLogMeta: {}, agentLogs: {} });
+    seedAgentMirror('a-seed', { data: 'seeded screen', rows: 24, cols: 80 });
+    expect(await snapshotAgentScreen('a-seed')).not.toBeNull();
+
+    // Agent is dismissed from roster while detached window never received agentLogMeta
+    useStore.setState({ agents: [] });
+    expect(await snapshotAgentScreen('a-seed')).toBeNull();
   });
 });

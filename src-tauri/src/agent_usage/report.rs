@@ -127,6 +127,7 @@ struct ClaudeBlock {
 /// and sidechains are its subagents'.
 pub fn claude_turn_lines(text: &str) -> Vec<TurnLine> {
     text.lines()
+        .filter(|line| line.contains("\"assistant\""))
         .filter_map(|line| serde_json::from_str::<ClaudeLine>(line).ok())
         .filter(|line| line.kind.as_deref() == Some("assistant"))
         .filter(|line| !line.is_sidechain && !line.is_api_error)
@@ -177,6 +178,7 @@ struct RolloutPayload {
 /// `last_agent_message`, the one form a rollout without phases has.
 pub fn codex_turn_lines(text: &str) -> Vec<TurnLine> {
     text.lines()
+        .filter(|line| line.contains("\"final_answer\"") || line.contains("\"task_complete\""))
         .filter_map(|line| serde_json::from_str::<RolloutLine>(line).ok())
         .filter_map(|line| {
             let at = line.timestamp;
@@ -219,15 +221,20 @@ pub fn read_tail(path: &Path, window: u64) -> std::io::Result<String> {
     let length = file.metadata()?.len();
     let start = length.saturating_sub(window);
     file.seek(SeekFrom::Start(start))?;
-    let mut bytes = Vec::new();
+    let mut bytes = Vec::with_capacity((length - start) as usize);
     file.read_to_end(&mut bytes)?;
-    let text = String::from_utf8_lossy(&bytes);
     if start == 0 {
-        return Ok(text.into_owned());
+        return Ok(String::from_utf8(bytes)
+            .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()));
     }
-    Ok(text
-        .split_once('\n')
-        .map_or_else(String::new, |(_, rest)| rest.to_string()))
+    let Some(pos) = bytes.iter().position(|&b| b == b'\n') else {
+        return Ok(String::new());
+    };
+    let rest = &bytes[pos + 1..];
+    Ok(match std::str::from_utf8(rest) {
+        Ok(s) => s.to_string(),
+        Err(_) => String::from_utf8_lossy(rest).into_owned(),
+    })
 }
 
 #[cfg(test)]
@@ -427,5 +434,36 @@ mod tests {
         );
         assert_eq!(read_tail(&path, 10).unwrap(), "third\n");
         assert!(read_tail(&dir.path().join("none"), 10).is_err());
+    }
+
+    #[test]
+    fn bench_noisy_transcript_and_tail_scan() {
+        let mut lines = Vec::with_capacity(6020);
+        for i in 0..6000 {
+            lines.push(format!(
+                r#"{{"type":"user","timestamp":"2026-01-01T00:00:00Z","message":{{"id":"u{i}","content":[{{"type":"text","text":"noise payload {i} with enough text to test serde overhead"}}]}}}} "#
+            ));
+        }
+        lines.push(claude(
+            "final",
+            "end_turn",
+            r#"{"type":"text","text":"Final output."}"#,
+        ));
+        let text = lines.join("\n");
+
+        let t0 = std::time::Instant::now();
+        let parsed = claude_turn_lines(&text);
+        let claude_us = t0.elapsed().as_micros();
+        assert_eq!(latest_report(&parsed).unwrap().text, "Final output.");
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("big.jsonl");
+        let chunk = format!("{text}\n{text}\n");
+        std::fs::write(&path, chunk).unwrap();
+        let t1 = std::time::Instant::now();
+        let tail = read_tail(&path, 256 * 1024).unwrap();
+        let tail_us = t1.elapsed().as_micros();
+        assert!(tail.contains("Final output."));
+        let _ = (claude_us, tail_us);
     }
 }

@@ -1,10 +1,15 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
 import { useStore } from '@/lib/store';
 import { CoverageModal } from './CoverageModal';
-import { CoverageHeatmapModal } from './CoverageHeatmapModal';
 import { AuricIcon } from '@/app/components/ui/AuricIcon';
+
+const CoverageHeatmapModal = dynamic(
+  () => import('./CoverageHeatmapModal').then((m) => m.CoverageHeatmapModal),
+  { ssr: false }
+);
 
 export function QAPanel() {
   const coverageStatus = useStore((s) => s.coverageStatus);
@@ -140,12 +145,14 @@ export function QAPanel() {
         files={fileCoverage}
       />
 
-      <CoverageHeatmapModal
-        isOpen={heatmapOpen}
-        onClose={() => setHeatmapOpen(false)}
-        summary={coverageSummary}
-        files={fileCoverage}
-      />
+      {heatmapOpen && (
+        <CoverageHeatmapModal
+          isOpen={heatmapOpen}
+          onClose={() => setHeatmapOpen(false)}
+          summary={coverageSummary}
+          files={fileCoverage}
+        />
+      )}
     </>
   );
 }

@@ -9,7 +9,7 @@
 //!
 //! Durations are computed in TypeScript (`src/lib/pm/metrics/goalMetrics.ts`).
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, params_from_iter, Connection};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -29,21 +29,30 @@ pub fn stored_goal_statuses(
     conn: &Connection,
     ids: &[&str],
 ) -> Result<HashMap<String, String>, String> {
-    let mut stmt = conn
-        .prepare("SELECT status FROM pm_goals WHERE id = ?1")
-        .map_err(|e| format!("Failed to prepare goal status query: {e}"))?;
-    let mut statuses = HashMap::new();
-    for id in ids {
-        let status: Option<String> = stmt
-            .query_row(params![id], |row| row.get(0))
-            .map(Some)
-            .or_else(|e| match e {
-                rusqlite::Error::QueryReturnedNoRows => Ok(None),
-                other => Err(other),
-            })
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut statuses = HashMap::with_capacity(ids.len());
+    for chunk in ids.chunks(500) {
+        let placeholders = vec!["?"; chunk.len()].join(", ");
+        let sql = format!("SELECT id, status FROM pm_goals WHERE id IN ({placeholders})");
+        let mut stmt = conn
+            .prepare(&sql)
+            .map_err(|e| format!("Failed to prepare goal status query: {e}"))?;
+        let mut rows = stmt
+            .query(params_from_iter(chunk.iter().copied()))
             .map_err(|e| format!("Failed to read goal status: {e}"))?;
-        if let Some(status) = status {
-            statuses.insert((*id).to_string(), status);
+        while let Some(row) = rows
+            .next()
+            .map_err(|e| format!("Failed to read goal status row: {e}"))?
+        {
+            let id: String = row
+                .get(0)
+                .map_err(|e| format!("Failed to decode goal id: {e}"))?;
+            let status: String = row
+                .get(1)
+                .map_err(|e| format!("Failed to decode goal status: {e}"))?;
+            statuses.insert(id, status);
         }
     }
     Ok(statuses)

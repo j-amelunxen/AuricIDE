@@ -195,6 +195,19 @@ describe('flattenVisibleTree', () => {
     const flat = flattenVisibleTree(collapsedTree);
     expect(flat.map((f) => f.path)).toEqual(['/src', '/README.md']);
   });
+
+  it('handles >150k expanded sibling children without stack overflow', () => {
+    const children: FileTreeNode[] = Array.from({ length: 150_000 }, (_, i) => ({
+      name: `f${i}.ts`,
+      path: `/big/f${i}.ts`,
+      isDirectory: false,
+    }));
+    const bigTree: FileTreeNode[] = [
+      { name: 'big', path: '/big', isDirectory: true, expanded: true, children },
+    ];
+    const flat = flattenVisibleTree(bigTree);
+    expect(flat).toHaveLength(150_001);
+  });
 });
 
 describe('FileExplorer — root-area context menu', () => {

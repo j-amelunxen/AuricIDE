@@ -390,3 +390,109 @@ fn a_ticket_whose_skills_do_not_parse_fails_the_load() {
 
     assert!(pm_load_impl(&conn).is_err());
 }
+
+#[test]
+fn pm_save_with_foreign_keys_on_preserves_reviews_stations_and_links() {
+    let dir = TempDir::new().unwrap();
+    let conn = init_db(dir.path().to_str().unwrap()).unwrap();
+
+    let payload = make_test_payload();
+    // Insert initial PM state (note: t2 is referenced by d1; keep payload clean)
+    let mut clean_payload = payload.clone();
+    clean_payload.dependencies.clear();
+    pm_save_impl(&conn, &clean_payload).unwrap();
+
+    // Seed dependent rows in pm_ticket_reviews, pm_goal_stations, pm_requirements, pm_requirement_test_links
+    conn.execute(
+        "INSERT INTO pm_goals (id, name) VALUES ('g1', 'Goal One')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO pm_goal_stations (id, goal_id, name, kind, status, ticket_id, sort_order, created_at, updated_at)
+         VALUES ('st1', 'g1', 'Step 1', 'step', 'pending', 't1', 0, '2026-01-01', '2026-01-01')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO pm_ticket_reviews (id, ticket_id, verdict, reason, reviewer, created_at)
+         VALUES ('rev1', 't1', 1, 'LGTM', 'reviewer', '2026-01-01')",
+        [],
+    )
+    .unwrap();
+    let req_state = RequirementsState {
+        requirements: vec![make_test_requirement("r1", "REQ-1")],
+        test_links: vec![PmRequirementTestLink {
+            id: "rtl1".to_string(),
+            requirement_id: "r1".to_string(),
+            test_case_id: "tc1".to_string(),
+            created_at: "2026-01-01".to_string(),
+        }],
+    };
+    requirements_save_impl(&conn, &req_state).unwrap();
+    conn.execute(
+        "INSERT INTO pm_goal_requirement_links (id, goal_id, requirement_id, created_at)
+         VALUES ('grl1', 'g1', 'r1', '2026-01-01')",
+        [],
+    )
+    .unwrap();
+
+    // Re-saving PM and requirements with existing IDs must NOT cascade-wipe dependent rows
+    pm_save_impl(&conn, &clean_payload).unwrap();
+    requirements_save_impl(&conn, &req_state).unwrap();
+
+    let review_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM pm_ticket_reviews", [], |r| r.get(0))
+        .unwrap();
+    let rtl_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM pm_requirement_test_links", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let grl_count: i64 = conn
+        .query_row("SELECT COUNT(*) FROM pm_goal_requirement_links", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let station_ticket: Option<String> = conn
+        .query_row(
+            "SELECT ticket_id FROM pm_goal_stations WHERE id = 'st1'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+
+    assert_eq!(review_count, 1, "pm_ticket_reviews must not be wiped");
+    assert_eq!(rtl_count, 1, "pm_requirement_test_links must not be wiped");
+    assert_eq!(grl_count, 1, "pm_goal_requirement_links must not be wiped");
+    assert_eq!(
+        station_ticket.as_deref(),
+        Some("t1"),
+        "pm_goal_stations.ticket_id must not be nulled"
+    );
+}
+
+#[test]
+fn busy_timeout_waits_for_concurrent_writer_instead_of_immediate_sqlite_busy() {
+    let dir = TempDir::new().unwrap();
+    let project_path = dir.path().to_str().unwrap().to_string();
+    let conn1 = init_db(&project_path).unwrap();
+    let conn2 = init_db(&project_path).unwrap();
+
+    conn1.execute_batch("BEGIN IMMEDIATE;").unwrap();
+    let handle = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        conn1.execute_batch("COMMIT;").unwrap();
+    });
+
+    let res = conn2.execute(
+        "INSERT INTO kv_store (namespace, key, value) VALUES ('test', 'k1', 'v1')",
+        [],
+    );
+    handle.join().unwrap();
+    assert!(
+        res.is_ok(),
+        "concurrent write should wait via busy_timeout, got: {:?}",
+        res.err()
+    );
+}

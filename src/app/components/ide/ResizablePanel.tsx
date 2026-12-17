@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 export interface ResizablePanelProps {
   direction: 'horizontal' | 'vertical';
@@ -26,6 +26,15 @@ export function ResizablePanel({
   const [size, setSize] = useState(defaultSize);
   const panelRef = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
+  const cleanupDragRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      dragging.current = false;
+      cleanupDragRef.current?.();
+      cleanupDragRef.current = null;
+    };
+  }, []);
 
   const isHorizontal = direction === 'horizontal';
   const currentSize = collapsed ? 0 : size;
@@ -33,6 +42,7 @@ export function ResizablePanel({
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
       e.preventDefault();
+      cleanupDragRef.current?.();
       dragging.current = true;
 
       const startPos = isHorizontal ? e.clientX : e.clientY;
@@ -50,14 +60,16 @@ export function ResizablePanel({
         setSize(newSize);
       };
 
-      const handleMouseUp = () => {
+      const stopDrag = () => {
         dragging.current = false;
         document.removeEventListener('mousemove', handleMouseMove);
-        document.removeEventListener('mouseup', handleMouseUp);
+        document.removeEventListener('mouseup', stopDrag);
+        if (cleanupDragRef.current === stopDrag) cleanupDragRef.current = null;
       };
 
+      cleanupDragRef.current = stopDrag;
       document.addEventListener('mousemove', handleMouseMove);
-      document.addEventListener('mouseup', handleMouseUp);
+      document.addEventListener('mouseup', stopDrag);
     },
     [isHorizontal, size, minSize, maxSize, handlePosition]
   );

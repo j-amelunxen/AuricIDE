@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentInfo } from './types';
 import type { ExternalAgent } from './externalAgents';
-import { buildSupervisorTimeline, timelineBarLabel } from './supervisorTimeline';
+import { buildSupervisorTimeline, timelineBarLabel, timelineTicks } from './supervisorTimeline';
 import titles from './taskTitle.fixtures.json';
 import { mergeTimelineFleet } from './timelineHistory';
 
@@ -441,5 +441,13 @@ describe('timelineBarLabel', () => {
       timelineBarLabel(agent({ id: 'w', name: 'Writer', currentTask: 'Draft the pricing page' }))
     ).toBe('Draft the pricing page');
     expect(timelineBarLabel(agent({ id: 'w', name: 'Writer' }))).toBe('Writer');
+  });
+});
+
+describe('timelineTicks', () => {
+  it('bounds tick count for huge multi-year spans', () => {
+    const ticks = timelineTicks(0, 1_760_000_000_000);
+    expect(ticks.length).toBeLessThanOrEqual(200);
+    expect(ticks[ticks.length - 1]).toEqual({ at: 1, label: 'now' });
   });
 });

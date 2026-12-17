@@ -61,7 +61,9 @@ export function useFileTreeSelection(state: IDEState, leaveWorkPlace: () => Prom
   const toggleDirOpen = useCallback(
     async (path: string) => {
       state.toggleExpand(path);
-      const entries = await readDirectory(path);
+      // Shallow listing. While the project seed is still walking, a full date
+      // walk here leaves the folder open and empty until that walk finishes.
+      const entries = await readDirectory(path, { cachedFolderDatesOnly: true });
       const { repos, repoStates } = useStore.getState();
       const statuses = statusesByRepo(repoStates);
       const children: FileNode[] = entries.map((e) => ({

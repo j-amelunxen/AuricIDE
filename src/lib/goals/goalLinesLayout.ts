@@ -144,9 +144,18 @@ export function buildGoalLine(input: GoalLinesInput, goalId: string): GoalLine |
     .sort((a, b) => a.statusUpdatedAt.localeCompare(b.statusUpdatedAt));
   const front = scopedTickets.filter((t) => t.status === 'in_progress');
   const open = scopedTickets.filter((t) => t.status === 'open');
+  const depsBySource = new Map<string, PmDependency[]>();
+  for (const dep of dependencies) {
+    let list = depsBySource.get(dep.sourceId);
+    if (!list) {
+      list = [];
+      depsBySource.set(dep.sourceId, list);
+    }
+    list.push(dep);
+  }
   const blockedBy = new Map<string, PmTicket>();
   for (const t of open) {
-    const blocker = blockingTicket(t, dependencies, ticketsById);
+    const blocker = blockingTicket(t, depsBySource.get(t.id) ?? [], ticketsById);
     if (blocker) blockedBy.set(t.id, blocker);
   }
   const planned = open
@@ -284,41 +293,57 @@ export function buildGoalLine(input: GoalLinesInput, goalId: string): GoalLine |
   // --- Agents perched ---
   const running = agents.filter((a) => a.status === 'running');
   const byTicketStation = new Map(stations.filter((s) => s.ticketId).map((s) => [s.ticketId!, s]));
+  const perchedAgentIds = new Set<string>();
+  for (const st of stations) {
+    for (const id of st.agentIds) perchedAgentIds.add(id);
+  }
   const frontStation =
     stations.find((s) => s.state === 'front') ??
     stations.find((s) => s.state === 'planned') ??
     terminus;
   for (const agent of running) {
+    if (perchedAgentIds.has(agent.id)) {
+      // Already perched on its sub-goal's stop.
+      continue;
+    }
     const viaTicket = agent.spawnedByTicketId
       ? byTicketStation.get(agent.spawnedByTicketId)
       : undefined;
-    if (stations.some((st) => st.agentIds.includes(agent.id))) {
-      // Already perched on its sub-goal's stop.
-    } else if (viaTicket) {
+    if (viaTicket) {
       viaTicket.agentIds.push(agent.id);
+      perchedAgentIds.add(agent.id);
     } else if (agent.spawnedByGoalId && subtreeIds.has(agent.spawnedByGoalId)) {
       frontStation.agentIds.push(agent.id);
+      perchedAgentIds.add(agent.id);
     }
   }
 
   // --- idleSince: the newest signal, or nothing while an agent works ---
-  const lineAgentIds = new Set(stations.flatMap((s) => s.agentIds));
   let idleSince: number | undefined;
-  if (lineAgentIds.size === 0) {
-    const signals: number[] = [];
-    for (const t of scopedTickets) signals.push(parseUtcStamp(t.statusUpdatedAt) ?? NaN);
+  if (perchedAgentIds.size === 0) {
+    let maxSignal = -Infinity;
+    const recordSignal = (ts: number | null | undefined) => {
+      if (
+        ts !== null &&
+        ts !== undefined &&
+        Number.isFinite(ts) &&
+        ts <= now + 1 &&
+        ts > maxSignal
+      ) {
+        maxSignal = ts;
+      }
+    };
+    for (const t of scopedTickets) recordSignal(parseUtcStamp(t.statusUpdatedAt));
     for (const r of runs) {
-      if (subtreeIds.has(r.goalId) && r.finishedAt)
-        signals.push(parseUtcStamp(r.finishedAt) ?? NaN);
+      if (subtreeIds.has(r.goalId) && r.finishedAt) recordSignal(parseUtcStamp(r.finishedAt));
     }
     for (const a of agents) {
       const onLine =
         (a.spawnedByGoalId && subtreeIds.has(a.spawnedByGoalId)) ||
         (a.spawnedByTicketId && byTicketStation.has(a.spawnedByTicketId));
-      if (onLine && a.finishedAt !== undefined) signals.push(a.finishedAt);
+      if (onLine) recordSignal(a.finishedAt);
     }
-    const newest = signals.filter((s) => Number.isFinite(s) && s <= now + 1);
-    if (newest.length > 0) idleSince = Math.max(...newest);
+    if (maxSignal !== -Infinity) idleSince = maxSignal;
   }
 
   const nonTerminus = stations.slice(0, -1);

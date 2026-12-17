@@ -88,3 +88,60 @@ fn search_errors_on_a_root_that_is_not_a_directory() {
     let err = search_in_files_impl(missing.to_str().unwrap(), "needle", true, 500).unwrap_err();
     assert!(err.contains("Invalid root path"));
 }
+
+#[test]
+fn search_skips_binary_oversized_and_generated_build_files() {
+    let dir = TempDir::new().unwrap();
+    fs::create_dir_all(dir.path().join("src")).unwrap();
+    fs::create_dir_all(dir.path().join("dist")).unwrap();
+    fs::create_dir_all(dir.path().join(".next")).unwrap();
+    fs::write(dir.path().join("src/keep.ts"), "const x = 'needle';\n").unwrap();
+    fs::write(dir.path().join("src/bin.dat"), b"abc\0\0\0needle\n").unwrap();
+    // 10 MiB + 64 bytes file with needle at the end
+    let mut big = vec![b'a'; 10 * 1024 * 1024];
+    big.extend_from_slice(b"\nneedle\n");
+    fs::write(dir.path().join("src/huge.log"), &big).unwrap();
+    fs::write(dir.path().join("dist/bundle.js"), "needle\n").unwrap();
+    fs::write(dir.path().join(".next/chunk.js"), "needle\n").unwrap();
+
+    let results = search_in_files_impl(dir.path().to_str().unwrap(), "needle", true, 500).unwrap();
+    assert_eq!(results.len(), 1, "unexpected matches: {results:?}");
+    assert!(results[0].path.ends_with("keep.ts"));
+}
+
+#[test]
+fn bench_search_and_watcher_filter() {
+    use crate::commands::fs_utils::should_filter_watcher_path;
+    let dir = TempDir::new().unwrap();
+    fs::create_dir_all(dir.path().join("src")).unwrap();
+    fs::create_dir_all(dir.path().join("dist")).unwrap();
+    for i in 0..80 {
+        let body = "alpha beta gamma\n".repeat(400) + if i % 10 == 0 { "needle\n" } else { "" };
+        fs::write(dir.path().join(format!("src/f{i}.ts")), body).unwrap();
+    }
+    let big = vec![b'x'; 11 * 1024 * 1024];
+    fs::write(dir.path().join("dist/huge.js"), &big).unwrap();
+
+    let t0 = std::time::Instant::now();
+    let res = search_in_files_impl(dir.path().to_str().unwrap(), "needle", true, 500).unwrap();
+    let search_us = t0.elapsed().as_micros();
+    assert_eq!(res.len(), 8);
+
+    let t1 = std::time::Instant::now();
+    let mut filtered = 0usize;
+    for i in 0..50_000 {
+        let p = if i % 3 == 0 {
+            "/proj/.auric/state.json"
+        } else if i % 3 == 1 {
+            "/proj/.auric/project.db-wal"
+        } else {
+            "/proj/src/app/page.tsx"
+        };
+        if should_filter_watcher_path(p) {
+            filtered += 1;
+        }
+    }
+    let watcher_us = t1.elapsed().as_micros();
+    let _ = (search_us, watcher_us);
+    assert_eq!(filtered, 16_667);
+}

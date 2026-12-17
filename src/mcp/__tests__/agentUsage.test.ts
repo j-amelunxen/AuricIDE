@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestDb } from '../db';
 import { createEpic } from '../tools/epics';
 import { createGoal } from '../tools/goalsDb';
@@ -207,6 +207,45 @@ describe('agent usage MCP tools', () => {
         'claude',
         'codex',
       ]);
+    });
+  });
+
+  describe('combined SQL filtering in listAgentUsage', () => {
+    it('combines goalId, since, and limit without scanning unrelated usage rows in JS', () => {
+      insertUsage(db, {
+        id: 'early',
+        goalId: rootGoalId,
+        finishedAt: '2026-09-01T00:00:00Z',
+      });
+      insertUsage(db, {
+        id: 'match-child-1',
+        goalId: childGoalId,
+        finishedAt: '2026-09-10T00:00:00Z',
+      });
+      insertUsage(db, {
+        id: 'match-ticket-2',
+        ticketId,
+        finishedAt: '2026-09-12T00:00:00Z',
+      });
+      insertUsage(db, {
+        id: 'other-ticket',
+        ticketId: otherTicketId,
+        finishedAt: '2026-09-20T00:00:00Z',
+      });
+
+      const prepSpy = vi.spyOn(db, 'prepare');
+      const rows = listAgentUsage(db, {
+        goalId: rootGoalId,
+        since: '2026-09-05T00:00:00Z',
+        limit: 1,
+      });
+
+      expect(rows.map((r) => r.id)).toEqual(['match-ticket-2']);
+      const sqlStrings = prepSpy.mock.calls.map((call) => String(call[0]));
+      const usageSelect = sqlStrings.find((s) => s.includes('FROM pm_agent_usage'));
+      expect(usageSelect).toMatch(/WHERE/i);
+      expect(usageSelect).toMatch(/LIMIT/i);
+      prepSpy.mockRestore();
     });
   });
 });

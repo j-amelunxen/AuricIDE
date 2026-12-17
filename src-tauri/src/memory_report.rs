@@ -64,29 +64,46 @@ pub fn build_memory_report(
     entries: &[PsEntry],
     known: &[KnownProcess],
 ) -> Vec<SystemProcessEntry> {
-    let mut result: Vec<SystemProcessEntry> = Vec::new();
-    let mut counted: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    use std::collections::{HashMap, HashSet};
 
-    if let Some(own) = entries.iter().find(|e| e.pid == own_pid) {
-        counted.insert(own.pid);
-        result.push(SystemProcessEntry {
-            label: "Tauri (Rust)".to_string(),
-            pid: own.pid,
-            rss_bytes: own.rss_kb * 1024,
-        });
+    let mut result: Vec<SystemProcessEntry> = Vec::new();
+    let mut counted: HashSet<u32> = HashSet::new();
+
+    let mut by_pid: HashMap<u32, Vec<&PsEntry>> = HashMap::with_capacity(entries.len());
+    let mut children_by_ppid: HashMap<u32, Vec<&PsEntry>> = HashMap::new();
+    for entry in entries {
+        by_pid.entry(entry.pid).or_default().push(entry);
+        children_by_ppid.entry(entry.ppid).or_default().push(entry);
+    }
+    let known_by_pid: HashMap<u32, &str> =
+        known.iter().map(|k| (k.pid, k.label.as_str())).collect();
+
+    if let Some(own_entries) = by_pid.get(&own_pid) {
+        if let Some(own) = own_entries.first() {
+            counted.insert(own.pid);
+            result.push(SystemProcessEntry {
+                label: "Tauri (Rust)".to_string(),
+                pid: own.pid,
+                rss_bytes: own.rss_kb * 1024,
+            });
+        }
     }
 
     // One entry per direct child, covering its whole subtree. Labeled by what
     // the process actually is — never lumped into a fake "WebView" bucket.
-    for child in entries.iter().filter(|e| e.ppid == own_pid) {
-        let subtree = collect_subtree(child.pid, entries);
+    for child in children_by_ppid
+        .get(&own_pid)
+        .into_iter()
+        .flatten()
+        .copied()
+    {
+        let subtree = collect_subtree(child.pid, &by_pid, &children_by_ppid);
         for e in &subtree {
             counted.insert(e.pid);
         }
         let label = subtree
             .iter()
-            .find_map(|e| known.iter().find(|k| k.pid == e.pid))
-            .map(|k| k.label.clone())
+            .find_map(|e| known_by_pid.get(&e.pid).copied().map(str::to_string))
             .or_else(|| {
                 subtree
                     .iter()
@@ -137,20 +154,28 @@ pub fn build_memory_report(
     result
 }
 
-fn collect_subtree(root_pid: u32, entries: &[PsEntry]) -> Vec<&PsEntry> {
-    let mut result: Vec<&PsEntry> = entries.iter().filter(|e| e.pid == root_pid).collect();
+fn collect_subtree<'a>(
+    root_pid: u32,
+    by_pid: &std::collections::HashMap<u32, Vec<&'a PsEntry>>,
+    children_by_ppid: &std::collections::HashMap<u32, Vec<&'a PsEntry>>,
+) -> Vec<&'a PsEntry> {
+    let mut result: Vec<&'a PsEntry> = by_pid.get(&root_pid).cloned().unwrap_or_default();
     let mut frontier = vec![root_pid];
-    let mut visited: std::collections::HashSet<u32> = frontier.iter().copied().collect();
+    let mut visited: std::collections::HashSet<u32> = std::collections::HashSet::new();
+    visited.insert(root_pid);
 
-    while !frontier.is_empty() {
-        let mut next = Vec::new();
-        for entry in entries {
-            if frontier.contains(&entry.ppid) && visited.insert(entry.pid) {
+    let mut head = 0;
+    while head < frontier.len() {
+        let parent_pid = frontier[head];
+        head += 1;
+        if let Some(children) = children_by_ppid.get(&parent_pid) {
+            for &entry in children {
                 result.push(entry);
-                next.push(entry.pid);
+                if visited.insert(entry.pid) {
+                    frontier.push(entry.pid);
+                }
             }
         }
-        frontier = next;
     }
     result
 }
@@ -336,5 +361,38 @@ mod tests {
         let entries = vec![entry(200, 100, 5_000, "/bin/zsh")];
         let report = build_memory_report(100, &entries, &[]);
         assert_eq!(labels(&report), vec!["zsh"]);
+    }
+
+    #[test]
+    fn bench_large_process_table_subtree_attribution() {
+        let mut entries = vec![entry(100, 1, 1000, "auric")];
+        let mut expected_rss = 0u64;
+        for chain in 0..20u32 {
+            let root_child = 1000 + chain * 100;
+            entries.push(entry(root_child, 100, 500, "/bin/zsh"));
+            expected_rss += 500;
+            let mut parent = root_child;
+            for depth in 1..40u32 {
+                let pid = root_child + depth;
+                entries.push(entry(pid, parent, 10, "worker"));
+                expected_rss += 10;
+                parent = pid;
+            }
+        }
+        // Unrelated system processes
+        for sys_pid in 10_000..11_500u32 {
+            entries.push(entry(sys_pid, 1, 100, "/usr/sbin/daemon"));
+        }
+
+        let t0 = std::time::Instant::now();
+        let report = build_memory_report(100, &entries, &[]);
+        let mem_report_us = t0.elapsed().as_micros();
+        let child_sum: u64 = report
+            .iter()
+            .filter(|e| e.pid != 100)
+            .map(|e| e.rss_bytes)
+            .sum();
+        assert_eq!(child_sum, expected_rss * 1024);
+        let _ = mem_report_us;
     }
 }

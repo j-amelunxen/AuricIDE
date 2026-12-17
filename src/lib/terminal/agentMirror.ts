@@ -75,6 +75,8 @@ interface AgentMirror {
    * geometry the terminal has now, so a resize waits until it is in.
    */
   settling: boolean;
+  /** True while a freeze callback is already in flight on `term.write`. */
+  freezing: boolean;
   /**
    * The mouse encoding the agent switched on, as the DECSET that restores it.
    * The serializer writes the tracking mode but not the encoding, so this is
@@ -200,6 +202,7 @@ function createMirror(agentId: string): LiveMirror {
     resized: false,
     awaitingLog: false,
     settling: false,
+    freezing: false,
     mouseEncoding: null,
   };
   mirrors.set(agentId, mirror);
@@ -243,12 +246,14 @@ function isFinished(status: string | undefined): boolean {
  * or the agent came back to life in the meantime.
  */
 function freeze(agentId: string, mirror: AgentMirror): void {
-  if (!mirror.term) return;
+  if (!mirror.term || mirror.freezing) return;
   const live = mirror as LiveMirror;
   drain(live);
   const seq = live.seq;
   const term = live.term;
+  mirror.freezing = true;
   term.write('', () => {
+    mirror.freezing = false;
     if (mirrors.get(agentId) !== mirror || mirror.term !== term || mirror.seq !== seq) return;
     const status = useStore.getState().agents.find((a) => a.id === agentId)?.status;
     if (!isFinished(status) || mirror.pending.length > 0) return;
@@ -296,6 +301,15 @@ function onStoreChange(state: MirrorStoreState, prev: MirrorStoreState): void {
 
     for (const [agentId, mirror] of Array.from(mirrors)) {
       if (!(agentId in state.agentLogMeta) && !mirror.awaitingLog) {
+        disposeAgentMirror(agentId);
+      }
+    }
+  }
+
+  if (state.agents !== prev.agents) {
+    const rosterIds = new Set((state.agents ?? []).map((a) => a.id));
+    for (const [agentId, mirror] of Array.from(mirrors)) {
+      if (mirror.awaitingLog && !(agentId in state.agentLogMeta) && !rosterIds.has(agentId)) {
         disposeAgentMirror(agentId);
       }
     }
@@ -405,6 +419,7 @@ export function seedAgentMirror(agentId: string, seed: AgentMirrorSeed): void {
     resized: true,
     awaitingLog: loggedSeq === undefined,
     settling: true,
+    freezing: false,
     mouseEncoding: null,
   };
   mirrors.set(agentId, mirror);
@@ -454,11 +469,11 @@ export function agentMirrorResized(agentId: string): boolean {
 }
 
 export function disposeAgentMirror(agentId: string): void {
+  pendingSizes.delete(agentId);
   const mirror = mirrors.get(agentId);
   if (!mirror) return;
   mirror.term?.dispose();
   mirrors.delete(agentId);
-  pendingSizes.delete(agentId);
 }
 
 /** Test hook: drop all mirrors so each test starts from a clean slate. */

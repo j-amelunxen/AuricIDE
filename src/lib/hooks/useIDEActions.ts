@@ -20,6 +20,7 @@ import { installControlBridge } from '@/lib/agents/controlBridge';
 import { installSupervisorAdoption } from '@/lib/agents/supervisorAdoption';
 import { subscribeReviewPersistence } from '@/lib/git/review/reviewPersistence';
 import { useFileWatcher } from '@/lib/hooks/useFileWatcher';
+import { onFolderDatesReady } from '@/lib/tauri/watcher';
 import { useBatchedAgentEvents } from '@/lib/hooks/useAgentEvents';
 import { useAgentWaiting } from '@/lib/hooks/useAgentWaiting';
 import { useAgentConsoleAutoOpen } from '@/lib/hooks/useAgentConsoleAutoOpen';
@@ -45,6 +46,7 @@ export function useIDEActions(state: IDEState, handlers: ReturnType<typeof useID
 
   const handleRefreshRef = useRef(handlers.handleRefresh);
   const handleRefreshDirsRef = useRef(handlers.handleRefreshDirs);
+  const handleFolderDatesReadyRef = useRef(handlers.handleFolderDatesReady);
 
   // The viewer content always follows the active tab (tab click, tab close, …)
   useActiveTabContentLoader(state.activeTabId, handlers.loadTabContent);
@@ -193,7 +195,8 @@ export function useIDEActions(state: IDEState, handlers: ReturnType<typeof useID
   useEffect(() => {
     handleRefreshRef.current = handlers.handleRefresh;
     handleRefreshDirsRef.current = handlers.handleRefreshDirs;
-  }, [handlers.handleRefresh, handlers.handleRefreshDirs]);
+    handleFolderDatesReadyRef.current = handlers.handleFolderDatesReady;
+  }, [handlers.handleRefresh, handlers.handleRefreshDirs, handlers.handleFolderDatesReady]);
 
   // File watcher — events split into two debounce lanes: regular file changes
   // refresh the tree; project DB writes (MCP server, external agents) reload
@@ -236,6 +239,13 @@ export function useIDEActions(state: IDEState, handlers: ReturnType<typeof useID
     state.rootPath,
     useCallback((event) => fsRouterRef.current?.handle(event), [])
   );
+
+  useEffect(() => {
+    return onFolderDatesReady((root) => {
+      if (root !== useStore.getState().rootPath) return;
+      void handleFolderDatesReadyRef.current(root);
+    });
+  }, []);
 
   // Agents a supervisor parked on purpose
   useAgentWaiting();

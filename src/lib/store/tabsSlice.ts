@@ -41,6 +41,7 @@ function onTabsClosed(get: StoreGet, ids: string[]): void {
     store.clearDiffTab(id);
     store.closeMergeDoc(id);
     store.closeReviewSession(id);
+    store.clearBlamePath?.(id);
     const graphRepo = repoPathFromGraphTabId(id);
     if (graphRepo !== null) store.closeGraph(graphRepo);
   }
@@ -110,9 +111,13 @@ export const createTabsSlice: StateCreator<StoreState, [], [], TabsSlice> = (set
   setActiveTab: (id) => set({ activeTabId: id }),
 
   markDirty: (id, dirty) =>
-    set((state) => ({
-      openTabs: state.openTabs.map((t) => (t.id === id ? { ...t, isDirty: dirty } : t)),
-    })),
+    set((state) => {
+      const idx = state.openTabs.findIndex((t) => t.id === id);
+      if (idx === -1 || state.openTabs[idx].isDirty === dirty) return state;
+      const openTabs = [...state.openTabs];
+      openTabs[idx] = { ...openTabs[idx], isDirty: dirty };
+      return { openTabs };
+    }),
 
   renamePath: (oldPath, newPath) => {
     const { openTabs, activeTabId } = get();

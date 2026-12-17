@@ -1,11 +1,10 @@
 use super::fs_utils::{
-    copy_dir_recursive, ensure_scratch_dir, is_file_list_pruned_dir,
-    newest_file_created_at_by_child, read_directory_dated_by, read_file_impl, search_in_files_impl,
-    write_file_base64_impl, write_file_impl, FileEntry, SearchMatch, SEARCH_MAX_RESULTS,
+    copy_dir_recursive, ensure_scratch_dir, is_file_list_pruned_dir, read_directory_dated_by,
+    read_file_impl, search_in_files_impl, write_file_base64_impl, write_file_impl, FileEntry,
+    SearchMatch, SEARCH_MAX_RESULTS,
 };
 use crate::recent_creations::RecentCreations;
 use serde::Serialize;
-use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
@@ -25,36 +24,25 @@ pub async fn read_directory(
     cached_folder_dates_only: Option<bool>,
     recent: tauri::State<'_, Arc<RecentCreations>>,
 ) -> Result<Vec<FileEntry>, String> {
+    // Kept so an older frontend can still send it. A miss never walks: one
+    // forgotten flag used to start a second full-tree walk per refresh.
+    let _ = cached_folder_dates_only;
     let recent = recent.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        read_directory_with_recent_dates(
-            &path,
-            &recent,
-            cached_folder_dates_only.unwrap_or(false),
-            newest_file_created_at_by_child,
-        )
-    })
-    .await
-    .map_err(|error| format!("Directory listing aborted: {error}"))?
+    tauri::async_runtime::spawn_blocking(move || read_directory_with_recent_dates(&path, &recent))
+        .await
+        .map_err(|error| format!("Directory listing aborted: {error}"))?
 }
 
-/// A first explorer render may use ready rollups without waiting for a walk.
+/// Lists one directory. Folder dates come from the cache when the root is
+/// seeded, and are empty until then. This function does not walk descendants.
 pub(crate) fn read_directory_with_recent_dates(
     path: &str,
     recent: &RecentCreations,
-    cached_folder_dates_only: bool,
-    read_folder_dates: impl FnOnce(&Path) -> HashMap<String, i64>,
 ) -> Result<Vec<FileEntry>, String> {
     read_directory_dated_by(path, |dir| {
         recent
             .newest_by_child(&dir.to_string_lossy())
-            .unwrap_or_else(|| {
-                if cached_folder_dates_only {
-                    HashMap::new()
-                } else {
-                    read_folder_dates(dir)
-                }
-            })
+            .unwrap_or_default()
     })
 }
 
@@ -96,6 +84,20 @@ pub fn copy_file(source: String, destination: String) -> Result<(), String> {
     let dest = Path::new(&destination);
 
     if src.is_dir() {
+        if let Ok(src_canon) = src.canonicalize() {
+            // Walk up `dest`'s existing ancestors so a non-existent nested path like `src/sub/deep`
+            // still resolves its parent inside `src` before any directory is created.
+            let mut probe = Some(dest);
+            while let Some(candidate) = probe {
+                if let Ok(canon) = candidate.canonicalize() {
+                    if canon == src_canon || canon.starts_with(&src_canon) {
+                        return Err("Cannot copy a folder into itself".to_string());
+                    }
+                    break;
+                }
+                probe = candidate.parent();
+            }
+        }
         copy_dir_recursive(src, dest).map_err(|e| e.to_string())
     } else {
         fs::copy(src, dest).map(|_| ()).map_err(|e| e.to_string())
@@ -266,7 +268,11 @@ pub async fn search_in_files(
     query: String,
     case_sensitive: bool,
 ) -> Result<Vec<SearchMatch>, String> {
-    search_in_files_impl(&root_path, &query, case_sensitive, SEARCH_MAX_RESULTS)
+    tauri::async_runtime::spawn_blocking(move || {
+        search_in_files_impl(&root_path, &query, case_sensitive, SEARCH_MAX_RESULTS)
+    })
+    .await
+    .map_err(|e| format!("Search aborted: {e}"))?
 }
 
 #[tauri::command]

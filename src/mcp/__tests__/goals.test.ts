@@ -7,6 +7,8 @@ import {
   createGoal,
   evaluateGoal,
   getGoal,
+  getGoalTree,
+  listGoalDependencies,
   listGoals,
   recordGoalRun,
   updateGoal,
@@ -209,5 +211,40 @@ describe('goal status history (MCP writers)', () => {
       [null, 'active', 'mcp'],
       ['active', 'in_progress', 'mcp'],
     ]);
+  });
+});
+
+describe('goalsDb batched read scaling', () => {
+  it('loads deep goal trees and dependencies in O(1) SQLite queries instead of N+1 loops', () => {
+    const db = createTestDb();
+    const root = createGoal(db, { name: 'Root', status: 'active' }, 'mcp');
+    let prev = root;
+    const nodes = [root];
+    for (let i = 0; i < 20; i += 1) {
+      const child = createGoal(
+        db,
+        {
+          name: `Node-${i}`,
+          parentId: prev.id,
+          status: 'active',
+          dependsOn: i > 0 && prev.parent_id ? [] : [],
+        },
+        'mcp'
+      );
+      nodes.push(child);
+      if (i % 3 === 0) prev = child;
+    }
+
+    const prepSpy = vi.spyOn(db, 'prepare');
+    const tree = getGoalTree(db, root.id);
+    expect(tree).toHaveLength(1);
+    expect(prepSpy.mock.calls.length).toBeLessThanOrEqual(5);
+
+    prepSpy.mockClear();
+    const deps = listGoalDependencies(db, {});
+    expect(deps.blocked).toEqual([]);
+    expect(prepSpy.mock.calls.length).toBeLessThanOrEqual(2);
+    prepSpy.mockRestore();
+    db.close();
   });
 });

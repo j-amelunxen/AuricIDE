@@ -1,28 +1,42 @@
 import type { PmGoal } from '../types';
 
+function compareGoals<G extends GoalTreeNode>(a: G, b: G): number {
+  return a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt);
+}
+
 export function getRootGoals(goals: PmGoal[]): PmGoal[] {
-  return goals
-    .filter((g) => g.parentId === null || g.parentId === undefined)
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt));
+  return goals.filter((g) => g.parentId === null || g.parentId === undefined).sort(compareGoals);
 }
 
 /** The fields the tree walk reads, so callers holding a thinner goal shape can use it too. */
 export type GoalTreeNode = Pick<PmGoal, 'id' | 'parentId' | 'sortOrder' | 'createdAt'>;
 
 export function getGoalChildren<G extends GoalTreeNode>(goals: G[], parentId: string): G[] {
-  return goals
-    .filter((g) => g.parentId === parentId)
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt));
+  return goals.filter((g) => g.parentId === parentId).sort(compareGoals);
 }
 
 export function getGoalDescendants<G extends GoalTreeNode>(goals: G[], goalId: string): G[] {
+  const childrenByParent = new Map<string, G[]>();
+  for (const g of goals) {
+    if (g.parentId === null || g.parentId === undefined) continue;
+    let bucket = childrenByParent.get(g.parentId);
+    if (!bucket) {
+      bucket = [];
+      childrenByParent.set(g.parentId, bucket);
+    }
+    bucket.push(g);
+  }
+
   const result: G[] = [];
   const visited = new Set<string>([goalId]);
   let frontier = [goalId];
   while (frontier.length > 0) {
     const next: string[] = [];
     for (const id of frontier) {
-      for (const child of getGoalChildren(goals, id)) {
+      const children = childrenByParent.get(id);
+      if (!children) continue;
+      if (children.length > 1) children.sort(compareGoals);
+      for (const child of children) {
         if (visited.has(child.id)) continue; // guards against corrupted cyclic data
         visited.add(child.id);
         result.push(child);

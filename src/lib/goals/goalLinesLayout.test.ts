@@ -657,4 +657,51 @@ describe('lines without tickets', () => {
     expect(line.workMode).toBe('tickets');
     expect(line.progress).toEqual({ done: 1, total: 2, unit: 'tickets' });
   });
+
+  it('preserves exact ticket blocker and running agent perching across large goal trees', () => {
+    const roots = Array.from({ length: 10 }, (_, r) =>
+      makeGoal({ name: `Root ${r}`, sortOrder: r })
+    );
+    const children = roots.flatMap((root, r) => [
+      makeGoal({ parentId: root.id, name: `Child A ${r}`, sortOrder: 0 }),
+      makeGoal({ parentId: root.id, name: `Child B ${r}`, sortOrder: 1 }),
+    ]);
+    const blocker = makeTicket({
+      goalId: children[0].id,
+      name: 'Gatekeeper',
+      status: 'in_progress',
+    });
+    const blocked = makeTicket({ goalId: children[0].id, name: 'Waiting', status: 'open' });
+    const dep: PmDependency = {
+      id: uid('dep'),
+      sourceType: 'ticket',
+      sourceId: blocked.id,
+      targetType: 'ticket',
+      targetId: blocker.id,
+    };
+    const agentOnTicket = makeAgent({
+      spawnedByTicketId: blocker.id,
+      spawnedByGoalId: roots[0].id,
+    });
+    const agentOnGoal = makeAgent({ spawnedByGoalId: children[2].id });
+    const fillerTicket = makeTicket({ goalId: children[2].id, status: 'open' });
+
+    const lines = buildGoalLines(
+      makeInput({
+        goals: [...roots, ...children],
+        tickets: [blocker, blocked, fillerTicket],
+        dependencies: [dep],
+        agents: [agentOnTicket, agentOnGoal],
+      })
+    );
+
+    expect(lines).toHaveLength(2);
+    const line0 = lines.find((l) => l.goalId === roots[0].id)!;
+    expect(line0.stations.find((s) => s.ticketId === blocked.id)?.state).toBe('fog');
+    expect(line0.stations.find((s) => s.ticketId === blocker.id)?.agentIds).toEqual([
+      agentOnTicket.id,
+    ]);
+    const line1 = lines.find((l) => l.goalId === roots[1].id)!;
+    expect(line1.next?.agentIds).toEqual([agentOnGoal.id]);
+  });
 });

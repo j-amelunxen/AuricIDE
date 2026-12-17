@@ -173,7 +173,7 @@ fn default_goal_work_mode() -> String {
     "auto".to_string()
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PmGoal {
     pub id: String,
@@ -206,7 +206,7 @@ pub struct PmGoal {
     pub updated_at: String,
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PmGoalRun {
     pub id: String,
@@ -236,7 +236,7 @@ pub struct PmGoalRequirementLink {
 /// "front" is derived by the layout, never persisted, so no writer (UI, MCP,
 /// planner commit) has to maintain an exactly-one-front invariant. The
 /// `predicate` crosses IPC as a JSON string (the appliesTo pattern).
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PmGoalStation {
     pub id: String,

@@ -288,4 +288,36 @@ describe('XtermTerminal', () => {
       await vi.waitFor(() => expect(mockPaste).toHaveBeenCalledWith('pasted line'));
     });
   });
+
+  describe('unmount and partial-failure cleanup', () => {
+    it('does not subscribe to terminal events if unmounted while spawnShell is in flight', async () => {
+      const terminalMod = await import('@/lib/tauri/terminal');
+      let resolveSpawn!: () => void;
+      vi.mocked(terminalMod.spawnShell).mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveSpawn = resolve;
+          })
+      );
+      vi.mocked(terminalMod.onTerminalOut).mockClear();
+
+      const { unmount } = render(<XtermTerminal id="race-session" />);
+      unmount();
+      resolveSpawn();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(terminalMod.onTerminalOut).not.toHaveBeenCalled();
+    });
+
+    it('cleans up unsubOut when onTerminalErr rejects', async () => {
+      const terminalMod = await import('@/lib/tauri/terminal');
+      const unsubOutSpy = vi.fn();
+      vi.mocked(terminalMod.onTerminalOut).mockResolvedValueOnce(unsubOutSpy);
+      vi.mocked(terminalMod.onTerminalErr).mockRejectedValueOnce(new Error('err listener failed'));
+
+      render(<XtermTerminal id="partial-fail" />);
+      await vi.waitFor(() => expect(unsubOutSpy).toHaveBeenCalledTimes(1));
+    });
+  });
 });

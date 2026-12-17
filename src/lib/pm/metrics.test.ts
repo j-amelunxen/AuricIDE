@@ -224,6 +224,33 @@ describe('metrics', () => {
       expect(result.length).toBeGreaterThanOrEqual(1);
       expect(result[0].completed).toBe(1);
     });
+
+    it('handles >150k completion timestamps without stack overflow', () => {
+      const count = 150_000;
+      const tickets = Array.from({ length: count }, (_, i) => ({
+        id: `t-${i}`,
+        status: 'done',
+        epicId: 'e1',
+      }));
+      const history = Array.from({ length: count }, (_, i) => ({
+        ticketId: `t-${i}`,
+        fromStatus: 'open',
+        toStatus: 'done',
+        changedAt: i % 2 === 0 ? '2026-01-01T00:00:00Z' : '2026-01-08T00:00:00Z',
+      }));
+
+      const result = computeVelocity(history, tickets, 7, Date.parse('2026-01-10T00:00:00Z'));
+      expect(result[0].completed).toBe(75_000);
+    });
+
+    it('returns empty array instead of looping forever when periodDays <= 0', () => {
+      const history = [
+        { ticketId: 't1', fromStatus: 'open', toStatus: 'done', changedAt: '2026-01-02T00:00:00Z' },
+      ];
+      const tickets = [{ id: 't1', status: 'done', epicId: 'e1' }];
+      expect(computeVelocity(history, tickets, 0)).toEqual([]);
+      expect(computeVelocity(history, tickets, -7)).toEqual([]);
+    });
   });
 
   describe('computeBurndown', () => {

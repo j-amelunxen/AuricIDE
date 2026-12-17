@@ -75,13 +75,16 @@ fn stamp_ancestors(
     };
     for dir in parent.ancestors() {
         let Some(dir) = dir.to_str() else { return };
-        map.entry(dir.to_string())
-            .and_modify(|t| {
-                if created_at_ms > *t {
-                    *t = created_at_ms;
-                }
-            })
-            .or_insert(created_at_ms);
+        // `entry` would allocate the key even when the directory is already
+        // recorded. A seed stamps every ancestor of every file, so that copy
+        // is most of the temporary memory.
+        if let Some(existing) = map.get_mut(dir) {
+            if created_at_ms > *existing {
+                *existing = created_at_ms;
+            }
+        } else {
+            map.insert(dir.to_string(), created_at_ms);
+        }
         if dir == root {
             return;
         }
@@ -115,9 +118,10 @@ impl RecentCreations {
         opened
     }
 
-    /// Opens a seeding pass: drops what was known about `root`, starts keeping
-    /// watcher notes for it, and makes reads fall back to walking until
-    /// `seed_root` closes the pass.
+    /// Opens a seeding pass: drops what was known about `root` and starts
+    /// keeping watcher notes for it. Reads stay unanswered until `seed_root`
+    /// or `seed_scanned` closes the pass. Callers leave folder dates empty;
+    /// they must not walk the tree to fill that gap.
     ///
     /// The two steps exist because the watcher goes live before the seeding
     /// walk finishes. A file created in that gap, in a directory the walk has
@@ -133,23 +137,37 @@ impl RecentCreations {
     /// Called without a preceding `begin_seeding` it opens the pass itself, so
     /// a lone call still means "this is now everything known about `root`".
     pub fn seed_root(&self, root: &str, files: &[(String, i64)]) {
+        self.seed_scanned(root, |stamp| {
+            for (path, created_at_ms) in files {
+                stamp(path, *created_at_ms);
+            }
+        });
+    }
+
+    /// Same close as `seed_root`, but each file is stamped and then dropped.
+    /// A read only needs the directory map. Holding every file path until the
+    /// walk ends is temporary memory with no second use.
+    pub fn seed_scanned(&self, root: &str, scan: impl FnOnce(&mut dyn FnMut(&str, i64))) {
         let root = normalize(root).to_string();
         self.open_pass(&root);
 
-        let mut fresh: HashMap<String, i64> = HashMap::with_capacity(files.len() / 4 + 1);
-        for (path, created_at_ms) in files {
-            stamp_ancestors(&mut fresh, path, &root, *created_at_ms);
+        let mut fresh: HashMap<String, i64> = HashMap::new();
+        {
+            let mut stamp = |path: &str, created_at_ms: i64| {
+                stamp_ancestors(&mut fresh, path, &root, created_at_ms);
+            };
+            scan(&mut stamp);
         }
 
         let mut map = self.by_dir.lock().unwrap();
         for (dir, created_at_ms) in fresh {
-            map.entry(dir)
-                .and_modify(|t| {
-                    if created_at_ms > *t {
-                        *t = created_at_ms;
-                    }
-                })
-                .or_insert(created_at_ms);
+            if let Some(existing) = map.get_mut(&dir) {
+                if created_at_ms > *existing {
+                    *existing = created_at_ms;
+                }
+            } else {
+                map.insert(dir, created_at_ms);
+            }
         }
         drop(map);
 
@@ -187,8 +205,8 @@ impl RecentCreations {
     /// `dir`, keyed by child name.
     ///
     /// `None` means this directory is not under a seeded root, so nothing is
-    /// known about it and the caller must fall back to walking. An empty map is
-    /// a real answer: seeded, and nothing beneath it has a birth time.
+    /// known about it. Callers leave folder dates empty. An empty map is a
+    /// real answer: seeded, and nothing beneath it has a birth time.
     pub fn newest_by_child(&self, dir: &str) -> Option<HashMap<String, i64>> {
         let dir = normalize(dir);
         let roots = self.seeded_roots.lock().unwrap();
@@ -241,7 +259,7 @@ mod tests {
     const T: i64 = 1_700_000_000_000;
 
     #[test]
-    fn an_unseeded_directory_reports_nothing_so_the_caller_still_walks() {
+    fn an_unseeded_directory_reports_nothing() {
         let cache = RecentCreations::default();
         assert!(cache.newest_by_child("/p/src").is_none());
     }
@@ -337,7 +355,21 @@ mod tests {
     }
 
     #[test]
-    fn reads_fall_back_to_walking_while_a_seeding_pass_is_in_flight() {
+    fn a_scan_keeps_a_note_taken_while_it_runs() {
+        let cache = RecentCreations::default();
+        cache.begin_seeding("/p");
+        cache.note_file("/p/src/during.ts", T);
+        cache.seed_scanned("/p", |stamp| {
+            stamp("/p/other/before.ts", T - 1_000);
+        });
+
+        let root = cache.newest_by_child("/p").expect("scan closed the pass");
+        assert_eq!(root.get("src"), Some(&T));
+        assert_eq!(root.get("other"), Some(&(T - 1_000)));
+    }
+
+    #[test]
+    fn a_read_stays_unanswered_while_a_seeding_pass_is_in_flight() {
         let cache = RecentCreations::default();
         cache.seed_root("/p", &[("/p/a/x.ts".to_string(), T)]);
         cache.begin_seeding("/p");

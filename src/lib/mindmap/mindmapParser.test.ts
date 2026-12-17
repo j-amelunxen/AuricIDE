@@ -170,4 +170,50 @@ Some paragraph`);
     const md = serializeMindmap({ nodes: [], edges: [] });
     expect(md).toBe('');
   });
+
+  it('handles reachable cycles without infinite recursion', () => {
+    const md = serializeMindmap({
+      nodes: [
+        { id: '0', content: 'Root', level: 1, lineStart: 0, lineEnd: 0, position: { x: 0, y: 0 } },
+        { id: '1', content: 'A', level: 2, lineStart: 1, lineEnd: 1, position: { x: 0, y: 0 } },
+        { id: '2', content: 'B', level: 3, lineStart: 2, lineEnd: 2, position: { x: 0, y: 0 } },
+      ],
+      edges: [
+        { source: '0', target: '1' },
+        { source: '1', target: '2' },
+        { source: '2', target: '1' },
+      ],
+    });
+    expect(md).toContain('# Root');
+    expect(md).toContain('## A');
+    expect(md).toContain('### B');
+  });
+
+  it('does not wipe nodes when every node is part of a cycle', () => {
+    const md = serializeMindmap({
+      nodes: [
+        { id: '1', content: 'A', level: 1, lineStart: 0, lineEnd: 0, position: { x: 0, y: 0 } },
+        { id: '2', content: 'B', level: 2, lineStart: 1, lineEnd: 1, position: { x: 0, y: 0 } },
+      ],
+      edges: [
+        { source: '1', target: '2' },
+        { source: '2', target: '1' },
+      ],
+    });
+    expect(md).toContain('# A');
+    expect(md).toContain('## B');
+  });
+
+  it('ignores edges pointing to or from missing nodes', () => {
+    const md = serializeMindmap({
+      nodes: [
+        { id: '1', content: 'A', level: 1, lineStart: 0, lineEnd: 0, position: { x: 0, y: 0 } },
+      ],
+      edges: [
+        { source: 'missing', target: '1' },
+        { source: '1', target: 'gone' },
+      ],
+    });
+    expect(md).toContain('# A');
+  });
 });

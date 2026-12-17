@@ -8,6 +8,8 @@
  * human edits by hand. See `docs/design-merge-panel.md`.
  */
 
+import { appendAll } from '@/lib/arrayUtils';
+
 export interface CleanSegment {
   kind: 'clean';
   lines: string[];
@@ -256,12 +258,12 @@ export function composeResult(
   for (const segment of doc.segments) {
     if (segment.kind === 'unparsed') return null;
     if (segment.kind === 'clean') {
-      out.push(...segment.lines);
+      appendAll(out, segment.lines);
       continue;
     }
     const resolution = resolutions[segment.index];
     if (!resolution) return null;
-    out.push(...resolutionLines(segment, resolution));
+    appendAll(out, resolutionLines(segment, resolution));
   }
   if (out.length === 0) return '';
   return out.join(doc.eol) + (endsWithNewline(doc, resolutions) ? doc.eol : '');

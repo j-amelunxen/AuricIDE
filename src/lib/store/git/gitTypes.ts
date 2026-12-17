@@ -66,6 +66,7 @@ export interface GitSlice {
   blameLoading: boolean;
   toggleBlame: () => void;
   loadBlame: (repoPath: string, filePath: string) => Promise<void>;
+  clearBlamePath: (absPath: string) => void;
   hunkNavNonce: number;
   hunkNavDirection: HunkNavDirection | null;
   requestHunkNav: (dir: HunkNavDirection) => void;

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import mermaid from 'mermaid';
 import { MarkdownPreview } from './MarkdownPreview';
 
 vi.mock('mermaid', () => ({
@@ -76,5 +77,16 @@ describe('MarkdownPreview', () => {
     const md = '# Title\n\n```mermaid\nsequenceDiagram\n  A->>B: Hello\n```\n';
     render(<MarkdownPreview content={md} />);
     expect(screen.getByTestId('mermaid-preview')).toBeInTheDocument();
+  });
+
+  it('does not remount MermaidPreview when prose outside the diagram changes', () => {
+    vi.mocked(mermaid.render).mockClear();
+    const { rerender } = render(
+      <MarkdownPreview content={'Intro\n\n```mermaid\ngraph TD\n  A-->B\n```\n'} />
+    );
+    const firstEl = screen.getByTestId('mermaid-preview');
+
+    rerender(<MarkdownPreview content={'Intro updated\n\n```mermaid\ngraph TD\n  A-->B\n```\n'} />);
+    expect(screen.getByTestId('mermaid-preview')).toBe(firstEl);
   });
 });

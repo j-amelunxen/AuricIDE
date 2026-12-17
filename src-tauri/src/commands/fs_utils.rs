@@ -1,7 +1,7 @@
 use serde::Serialize;
 use std::collections::HashMap;
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use walkdir::WalkDir;
@@ -26,6 +26,8 @@ pub struct SearchMatch {
 
 pub const SEARCH_MAX_RESULTS: usize = 500;
 pub const SEARCH_LINE_TEXT_CAP: usize = 300;
+const SEARCH_MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
+const BINARY_SNIFF_BYTES: usize = 8 * 1024;
 
 /// Marker in the sibling temp file name an atomic write uses. Defined once so
 /// the writer and the watcher filter can never disagree about what to hide.
@@ -89,7 +91,7 @@ const GENERATED_DIRS: &[&str] = &[
 /// The project database passes inside `.auric`: a write to it is how the
 /// frontend learns that an MCP agent changed PM data.
 pub fn should_filter_watcher_path(path: &str) -> bool {
-    (path.contains(&format!("/{}/", crate::database::AURIC_DIR))
+    (path.contains(crate::database::AURIC_PATH_SEGMENT)
         && !crate::database::is_project_db_path(path))
         || path.rsplit_once('/').is_some_and(|(parent, _)| {
             parent
@@ -128,24 +130,36 @@ pub fn skip_recent_walk_dir(entry: &walkdir::DirEntry) -> bool {
     name.ends_with(".auric-wt") || GENERATED_DIRS.contains(&name.as_ref())
 }
 
-/// Every file under `root` with its birth time, pruned exactly like the
-/// directory walk — cache and fallback must agree on what counts, or a folder
-/// would be dated differently depending on which of the two answered.
-pub fn walk_files_with_birth_time(root: &Path) -> Vec<(String, i64)> {
-    WalkDir::new(root)
+/// Every file under `root` with its birth time, one at a time, pruned exactly
+/// like the directory walk. The visitor drops each path, so a seed keeps only
+/// the directory map.
+pub fn visit_file_birth_times(root: &Path, mut visit: impl FnMut(&str, i64)) {
+    for entry in WalkDir::new(root)
         .min_depth(1)
         .into_iter()
         .filter_entry(|e| !skip_recent_walk_dir(e))
         .filter_map(|e| e.ok())
         .filter(|e| e.file_type().is_file())
-        .filter_map(|e| {
-            let path = e.path().to_string_lossy().to_string();
-            if should_filter_watcher_path(&path) {
-                return None;
-            }
-            Some((path, file_created_at_ms(&e)?))
-        })
-        .collect()
+    {
+        let path = entry.path().to_string_lossy();
+        if should_filter_watcher_path(&path) {
+            continue;
+        }
+        if let Some(created) = file_created_at_ms(&entry) {
+            visit(&path, created);
+        }
+    }
+}
+
+/// Every file under `root` with its birth time. Tests compare this list with
+/// the cache; production seeding uses `visit_file_birth_times` and does not
+/// keep the list.
+pub fn walk_files_with_birth_time(root: &Path) -> Vec<(String, i64)> {
+    let mut files = Vec::new();
+    visit_file_birth_times(root, |path, created| {
+        files.push((path.to_string(), created));
+    });
+    files
 }
 
 /// Birth time of `path` in unix milliseconds, but only when it is a file.
@@ -335,6 +349,32 @@ pub fn read_directory_dated_by(
     Ok(entries)
 }
 
+fn read_searchable_text(path: &Path, size_hint: Option<u64>) -> Option<String> {
+    if let Some(len) = size_hint {
+        if len > SEARCH_MAX_FILE_BYTES {
+            return None;
+        }
+    }
+    let mut file = fs::File::open(path).ok()?;
+    let cap = size_hint
+        .map(|l| (l as usize).min(SEARCH_MAX_FILE_BYTES as usize))
+        .unwrap_or(BINARY_SNIFF_BYTES);
+    let mut head = [0u8; BINARY_SNIFF_BYTES];
+    let n = file.read(&mut head).ok()?;
+    if head[..n].contains(&0u8) {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(cap.max(n));
+    bytes.extend_from_slice(&head[..n]);
+    if n == BINARY_SNIFF_BYTES {
+        file.read_to_end(&mut bytes).ok()?;
+        if bytes.len() as u64 > SEARCH_MAX_FILE_BYTES {
+            return None;
+        }
+    }
+    String::from_utf8(bytes).ok()
+}
+
 pub fn search_in_files_impl(
     root_path: &str,
     query: &str,
@@ -349,38 +389,49 @@ pub fn search_in_files_impl(
         return Ok(Vec::new());
     }
 
-    let needle = if case_sensitive {
-        query.to_string()
+    let lower_needle = if case_sensitive {
+        String::new()
     } else {
         query.to_lowercase()
     };
+    let needle: &str = if case_sensitive { query } else { &lower_needle };
 
     let mut results = Vec::new();
     'walk: for entry in WalkDir::new(root)
         .into_iter()
         .filter_entry(|e| {
+            if e.depth() == 0 || !e.file_type().is_dir() {
+                return true;
+            }
             let name = e.file_name().to_string_lossy();
-            !is_file_list_pruned_dir(&name)
+            !is_file_list_pruned_dir(&name) && !GENERATED_DIRS.contains(&name.as_ref())
         })
         .filter_map(|e| e.ok())
         .filter(|e| e.file_type().is_file())
     {
         let path = entry.path();
-        let Ok(content) = fs::read_to_string(path) else {
+        let size_hint = entry.metadata().ok().map(|m| m.len());
+        let Some(content) = read_searchable_text(path, size_hint) else {
             continue;
         };
 
+        let mut cached_path: Option<String> = None;
         for (idx, line) in content.lines().enumerate() {
-            let haystack = if case_sensitive {
-                line.to_string()
+            let lower;
+            let haystack: &str = if case_sensitive {
+                line
             } else {
-                line.to_lowercase()
+                lower = line.to_lowercase();
+                &lower
             };
-            if let Some(byte_col) = haystack.find(&needle) {
+            if let Some(byte_col) = haystack.find(needle) {
                 let column = haystack[..byte_col].chars().count() + 1;
                 let line_text: String = line.chars().take(SEARCH_LINE_TEXT_CAP).collect();
+                let path_str = cached_path
+                    .get_or_insert_with(|| path.to_string_lossy().to_string())
+                    .clone();
                 results.push(SearchMatch {
-                    path: path.to_string_lossy().to_string(),
+                    path: path_str,
                     line: idx + 1,
                     column,
                     line_text,

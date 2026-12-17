@@ -6,7 +6,14 @@ use std::path::{Path, PathBuf};
 /// The folder AuricIDE keeps its project state in (database, missions,
 /// imports, attachments): the one place the name is spelled.
 pub const AURIC_DIR: &str = ".auric";
+pub const AURIC_PATH_SEGMENT: &str = "/.auric/";
 const PROJECT_DB_FILE: &str = "project.db";
+const PROJECT_DB_SUFFIXES: [&str; 4] = [
+    "/.auric/project.db",
+    "/.auric/project.db-wal",
+    "/.auric/project.db-shm",
+    "/.auric/project.db-journal",
+];
 
 /// `<project>/.auric`.
 pub fn auric_dir(project_root: &Path) -> PathBuf {
@@ -20,10 +27,9 @@ pub fn project_db_path(project_root: &Path) -> PathBuf {
 
 /// True for the project database and its SQLite side files, by path.
 pub fn is_project_db_path(path: &str) -> bool {
-    let database = format!("/{AURIC_DIR}/{PROJECT_DB_FILE}");
-    ["", "-wal", "-shm", "-journal"]
+    PROJECT_DB_SUFFIXES
         .iter()
-        .any(|side| path.ends_with(&format!("{database}{side}")))
+        .any(|suffix| path.ends_with(suffix))
 }
 
 /// One `kv_store` value of the project at `project_root`, read-only and
@@ -74,6 +80,9 @@ pub fn init_db(project_path: &str) -> Result<Connection, String> {
     let db_path = project_db_path(Path::new(project_path));
 
     let conn = Connection::open(&db_path).map_err(|e| format!("Failed to open database: {}", e))?;
+
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(|e| format!("Failed to set busy timeout: {}", e))?;
 
     conn.execute_batch("PRAGMA journal_mode=WAL;")
         .map_err(|e| format!("Failed to set WAL mode: {}", e))?;

@@ -63,4 +63,21 @@ describe('wordDiff', () => {
       { text: 'bar', changed: false },
     ]);
   });
+
+  it('handles very long lines with bounded memory and strips common affixes', () => {
+    const prefix = Array.from({ length: 1000 }, (_, i) => `k${i}:${i}`).join(',');
+    const suffix = Array.from({ length: 1000 }, (_, i) => `s${i}:${i}`).join(',');
+    const a = `${prefix},midA,${suffix}`;
+    const b = `${prefix},midB,${suffix}`;
+
+    const t0 = performance.now();
+    const { left, right } = wordDiff(a, b);
+    const elapsed = performance.now() - t0;
+
+    expect(elapsed).toBeLessThan(100);
+    expect(left.map((s) => s.text).join('')).toBe(a);
+    expect(right.map((s) => s.text).join('')).toBe(b);
+    expect(left.filter((s) => s.changed).map((s) => s.text)).toEqual(['midA']);
+    expect(right.filter((s) => s.changed).map((s) => s.text)).toEqual(['midB']);
+  });
 });

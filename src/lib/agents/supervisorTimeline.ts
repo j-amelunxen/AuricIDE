@@ -381,6 +381,9 @@ export function timelineTicks(start: number, end: number): TimelineTick[] {
       break;
     }
   }
+  while (span / step > 200) {
+    step *= 2;
+  }
   const ticks: TimelineTick[] = [];
   for (let ago = step; ago < span - step * 0.15; ago += step) {
     ticks.push({ at: 1 - ago / span, label: formatAgo(ago) });

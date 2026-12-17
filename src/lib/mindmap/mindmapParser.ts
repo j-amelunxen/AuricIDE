@@ -27,44 +27,52 @@ function layoutNodes(nodes: MindmapNode[], edges: MindmapEdge[]): void {
   const childrenMap = new Map<string, string[]>();
   const incomingSet = new Set<string>();
 
+  const nodeMap = new Map<string, MindmapNode>();
   for (const node of nodes) {
     childrenMap.set(node.id, []);
+    nodeMap.set(node.id, node);
   }
 
   for (const edge of edges) {
+    if (!childrenMap.has(edge.source) || !nodeMap.has(edge.target)) continue;
     childrenMap.get(edge.source)!.push(edge.target);
     incomingSet.add(edge.target);
   }
 
   const roots = nodes.filter((n) => !incomingSet.has(n.id));
-  const nodeMap = new Map<string, MindmapNode>();
-  for (const node of nodes) {
-    nodeMap.set(node.id, node);
-  }
-
   let yCounter = 0;
+  const visited = new Set<string>();
 
   function assignPositions(nodeId: string, depth: number): void {
-    const node = nodeMap.get(nodeId)!;
+    if (visited.has(nodeId)) return;
+    visited.add(nodeId);
+    const node = nodeMap.get(nodeId);
+    if (!node) return;
     const children = childrenMap.get(nodeId) ?? [];
 
     node.position.x = depth * X_SPACING;
 
-    if (children.length === 0) {
+    const unvisitedChildren = children.filter((id) => !visited.has(id));
+    if (unvisitedChildren.length === 0) {
       node.position.y = yCounter * Y_SPACING;
       yCounter++;
     } else {
-      for (const childId of children) {
+      for (const childId of unvisitedChildren) {
         assignPositions(childId, depth + 1);
       }
-      const firstChild = nodeMap.get(children[0])!;
-      const lastChild = nodeMap.get(children[children.length - 1])!;
+      const firstChild = nodeMap.get(unvisitedChildren[0])!;
+      const lastChild = nodeMap.get(unvisitedChildren[unvisitedChildren.length - 1])!;
       node.position.y = (firstChild.position.y + lastChild.position.y) / 2;
     }
   }
 
   for (const root of roots) {
     assignPositions(root.id, 0);
+  }
+  for (const node of nodes) {
+    if (!visited.has(node.id)) {
+      assignPositions(node.id, 0);
+    }
   }
 }
 
@@ -164,15 +172,20 @@ export function serializeMindmap(data: MindmapData): string {
   }
 
   for (const edge of edges) {
+    if (!childrenMap.has(edge.source) || !nodeMap.has(edge.target)) continue;
     childrenMap.get(edge.source)!.push(edge.target);
     incomingSet.add(edge.target);
   }
 
   const roots = nodes.filter((n) => !incomingSet.has(n.id));
   const lines: string[] = [];
+  const visited = new Set<string>();
 
   function dfs(nodeId: string): void {
-    const node = nodeMap.get(nodeId)!;
+    if (visited.has(nodeId)) return;
+    visited.add(nodeId);
+    const node = nodeMap.get(nodeId);
+    if (!node) return;
     const children = childrenMap.get(nodeId) ?? [];
 
     if (node.level >= 1 && node.level <= 6) {
@@ -192,6 +205,11 @@ export function serializeMindmap(data: MindmapData): string {
 
   for (const root of roots) {
     dfs(root.id);
+  }
+  for (const node of nodes) {
+    if (!visited.has(node.id)) {
+      dfs(node.id);
+    }
   }
 
   return lines.join('\n').trimEnd() + '\n';

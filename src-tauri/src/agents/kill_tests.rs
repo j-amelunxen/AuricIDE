@@ -290,3 +290,54 @@ async fn native_pty_child_is_terminated_through_the_production_kill_claim() {
         .unwrap()
         .contains_key(&super::super::pty::agent_session_id("agent-native")));
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn shutdown_drain_terminates_live_children_and_clears_ptys() {
+    let state = new_agent_manager_state();
+    let terminals = TerminalState::default();
+    let pair = native_pty_system().openpty(PtySize::default()).unwrap();
+    let mut command = CommandBuilder::new("sleep");
+    command.arg("30");
+    let child = pair.slave.spawn_command(command).unwrap();
+    drop(pair.slave);
+    let pid = child.process_id().expect("pid");
+    let pty = AgentPty::new("agent-shutdown", &terminals);
+    pty.prepare(pair.master.take_writer().unwrap(), pair.master)
+        .publish();
+    state.lock().await.agents.insert(
+        "agent-shutdown".into(),
+        AgentSession {
+            info: super::super::tests::session_info("agent-shutdown", Some("/repo")),
+            child,
+            pty,
+            launch_request_uid: None,
+            usage: None,
+            launch_file: None,
+        },
+    );
+
+    let drained = drain_and_terminate_agents(&state).await;
+    assert_eq!(drained.len(), 1);
+    assert!(
+        terminals.sessions.lock().unwrap().is_empty(),
+        "shutdown drain must remove PTY registrations"
+    );
+
+    // Verify child process is actually terminated (no longer alive).
+    let mut gone = false;
+    for _ in 0..50 {
+        let rc = unsafe { libc::kill(pid as libc::pid_t, 0) };
+        if rc != 0 {
+            gone = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    if !gone {
+        unsafe {
+            libc::kill(pid as libc::pid_t, libc::SIGKILL);
+        }
+    }
+    assert!(gone, "shutdown drain must terminate live child process");
+}

@@ -13,86 +13,55 @@ export function matchHeadingLine(line: string): { level: number; title: string }
 }
 
 /**
- * Build a set of character ranges that are inside fenced code blocks.
- * Returns an array of [from, to] pairs (character offsets).
- */
-function buildCodeFenceMask(text: string): [number, number][] {
-  const mask: [number, number][] = [];
-  const lines = text.split('\n');
-  let offset = 0;
-  let inFence = false;
-  let fenceStart = 0;
-
-  for (const line of lines) {
-    if (/^```/.test(line)) {
-      if (!inFence) {
-        inFence = true;
-        fenceStart = offset;
-      } else {
-        mask.push([fenceStart, offset + line.length]);
-        inFence = false;
-      }
-    }
-    offset += line.length + 1; // +1 for newline
-  }
-
-  // Unclosed fence extends to EOF
-  if (inFence) {
-    mask.push([fenceStart, text.length]);
-  }
-
-  return mask;
-}
-
-function isInsideCodeFence(offset: number, mask: [number, number][]): boolean {
-  return mask.some(([from, to]) => offset >= from && offset <= to);
-}
-
-/**
- * Extract ATX-style headings (#-######) from markdown text.
- * Skips headings inside fenced code blocks.
+ * Extract ATX-style headings (#-######) from markdown text in a single pass.
+ * Skips headings inside fenced code blocks without splitting the whole text twice.
  */
 export function extractHeadings(text: string): HeadingRange[] {
   if (!text) return [];
 
-  const codeFenceMask = buildCodeFenceMask(text);
   const headings: { level: number; from: number; title: string; lineNumber: number }[] = [];
-
-  const lines = text.split('\n');
+  let inFence = false;
   let offset = 0;
+  let lineNumber = 1;
+  const len = text.length;
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const match = matchHeadingLine(line);
+  while (offset <= len) {
+    const nl = text.indexOf('\n', offset);
+    const end = nl === -1 ? len : nl;
+    const line = text.slice(offset, end);
 
-    if (match && !isInsideCodeFence(offset, codeFenceMask)) {
-      headings.push({
-        level: match.level,
-        from: offset,
-        title: match.title,
-        lineNumber: i + 1,
-      });
+    if (line.startsWith('```')) {
+      inFence = !inFence;
+    } else if (!inFence && line.charCodeAt(0) === 35 /* '#' */) {
+      const match = matchHeadingLine(line);
+      if (match) {
+        headings.push({
+          level: match.level,
+          from: offset,
+          title: match.title,
+          lineNumber,
+        });
+      }
     }
 
-    offset += line.length + 1; // +1 for newline
+    if (nl === -1) break;
+    offset = nl + 1;
+    lineNumber++;
   }
 
   // Compute `to` for each heading: extends to just before the next heading
   // of any level, or EOF
-  const result: HeadingRange[] = [];
-
+  const result: HeadingRange[] = new Array(headings.length);
   for (let i = 0; i < headings.length; i++) {
     const heading = headings[i];
     const nextHeading = headings[i + 1];
-    const to = nextHeading ? nextHeading.from - 1 : text.length;
-
-    result.push({
+    result[i] = {
       level: heading.level,
       from: heading.from,
-      to,
+      to: nextHeading ? nextHeading.from - 1 : len,
       title: heading.title,
       lineNumber: heading.lineNumber,
-    });
+    };
   }
 
   return result;

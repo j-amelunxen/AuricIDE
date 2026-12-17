@@ -7,8 +7,8 @@ import {
   Controls,
   MiniMap,
   type OnNodesChange,
-  applyNodeChanges,
 } from '@xyflow/react';
+import { applyNodePositionChanges } from '@/lib/canvas/nodeChanges';
 import '@xyflow/react/dist/style.css';
 import { MindmapNode } from './MindmapNode';
 import type { MindmapEdge, MindmapNode as MindmapNodeType } from '@/lib/mindmap/mindmapParser';
@@ -54,18 +54,8 @@ export function MindmapView({ nodes, edges, onNodeEdit, onNodesChange }: Mindmap
   const handleNodesChange: OnNodesChange = useCallback(
     (changes) => {
       if (!onNodesChange) return;
-
-      const updatedRfNodes = applyNodeChanges(changes, rfNodes);
-
-      const updatedNodes: MindmapNodeType[] = updatedRfNodes.map((rn) => {
-        const original = nodes.find((n) => n.id === rn.id)!;
-        return {
-          ...original,
-          position: rn.position,
-        };
-      });
-
-      if (JSON.stringify(updatedNodes) !== JSON.stringify(nodes)) {
+      const updatedNodes = applyNodePositionChanges(changes, rfNodes, nodes);
+      if (updatedNodes) {
         onNodesChange(updatedNodes);
       }
     },

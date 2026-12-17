@@ -92,9 +92,12 @@ export function PDFViewer({ src, fileName }: PDFViewerProps) {
         renderTaskRef.current = renderTask;
         await renderTask.promise;
       } catch (e: unknown) {
-        // Ignore cancellation errors
-        if (e instanceof Error && e.message !== 'Rendering cancelled, page 1') {
-          if (!cancelled) setError(String(e));
+        // Ignore cancellation errors (any page)
+        const isCancelled =
+          e instanceof Error &&
+          (e.name === 'RenderingCancelledException' || e.message.startsWith('Rendering cancelled'));
+        if (!isCancelled && !cancelled) {
+          setError(String(e));
         }
       }
     }
@@ -102,6 +105,8 @@ export function PDFViewer({ src, fileName }: PDFViewerProps) {
     renderPage();
     return () => {
       cancelled = true;
+      renderTaskRef.current?.cancel();
+      renderTaskRef.current = null;
     };
   }, [currentPage, scale, loading]);
 

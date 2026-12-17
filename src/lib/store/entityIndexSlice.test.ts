@@ -86,6 +86,17 @@ describe('entityIndexSlice', () => {
       expect(store.getState().entityIndex.size).toBe(0);
       expect(store.getState().findAllReferences('DataPipeline')).toHaveLength(0);
     });
+
+    it('keeps entityIndex reference stable when removing or updating a file with no change', () => {
+      store.getState().updateEntitiesForFile('/project/a.md', 'DataPipeline here');
+      const idxBefore = store.getState().entityIndex;
+
+      store.getState().updateEntitiesForFile('/project/unknown.md', 'plain prose');
+      expect(store.getState().entityIndex).toBe(idxBefore);
+
+      store.getState().removeEntitiesForFile('/project/unknown.md');
+      expect(store.getState().entityIndex).toBe(idxBefore);
+    });
   });
 
   describe('removeEntitiesForFile', () => {

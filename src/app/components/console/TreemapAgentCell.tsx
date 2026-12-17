@@ -1,7 +1,7 @@
 'use client';
 
 import { answerToneClass } from './answerTone';
-import { memo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import type { AgentInfo } from '@/lib/agents/types';
 import { endAgentThenOfferMerge, stopConfirmation } from '@/app/components/agents/endAgent';
 import type { AgentEvent } from '@/lib/agents/events/types';
@@ -93,8 +93,14 @@ export const TreemapAgentCell = memo(function TreemapAgentCell({
     currentActivity: agent.currentActivity,
   });
   const isRunningLike = state === 'yours' || state === 'stalled' || state === 'working';
-  const menuOptions = readsTail ? parsePermissionMenu(logTail) : null;
-  const tailLines = readsTail ? promptTailLines(logTail) : [];
+  const menuOptions = useMemo(
+    () => (readsTail ? parsePermissionMenu(logTail) : null),
+    [readsTail, logTail]
+  );
+  const tailLines = useMemo(
+    () => (readsTail ? promptTailLines(logTail) : []),
+    [readsTail, logTail]
+  );
 
   const handleStop = async () => {
     if (!(await confirm(stopConfirmation(agent)))) return;

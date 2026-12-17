@@ -180,4 +180,20 @@ describe('useBatchedAgentEvents – what a snapshot for the agent window needs',
     expect(() => flushAgentOutput()).not.toThrow();
     expect(onBatch).not.toHaveBeenCalled();
   });
+
+  it('prunes recorded outputOffsets when runtime is pruned', async () => {
+    const { pruneAgentRuntime } = await import('../agents/events/registry');
+    renderHook(() => useBatchedAgentEvents(vi.fn(), vi.fn()));
+    output()({
+      agentId: 'dead-agent',
+      stream: 'stdout',
+      line: 'hello',
+      timestamp: 0,
+      endOffset: 42,
+    });
+    expect(agentOutputOffset('dead-agent')).toBe(42);
+
+    pruneAgentRuntime([]);
+    expect(agentOutputOffset('dead-agent')).toBe(0);
+  });
 });

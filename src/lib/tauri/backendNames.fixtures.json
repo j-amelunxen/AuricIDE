@@ -11,6 +11,7 @@
     "notificationsChanged": "notifications-changed",
     "usageLimitsChanged": "usage-limits-changed",
     "fileEvents": "file-events",
+    "folderDatesReady": "folder-dates-ready",
     "agentWaitingChanged": "agent-waiting-changed",
     "agentUsageRecorded": "agent-usage-recorded",
     "videoImportSetupProgress": "video-import-setup-progress",

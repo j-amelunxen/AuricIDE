@@ -27,10 +27,15 @@ import { useProjectUsageRows } from '@/app/components/pm/cost/useProjectUsageRow
 import { MissionLaunchGrantSection } from './detail/MissionLaunchGrantSection';
 import { GoalConflictNotice } from './detail/GoalConflictNotice';
 import { MissionOverviewSection } from './detail/MissionOverviewSection';
+import dynamic from 'next/dynamic';
 import { GoalDependenciesSection } from './detail/GoalDependenciesSection';
-import { SubGoalPlanGraph } from './SubGoalPlanGraph';
 import { resolveMissionDir } from '@/lib/missions/missionPath';
 import { LinkifiedTextarea } from '@/app/components/common/LinkifiedTextarea';
+
+const SubGoalPlanGraph = dynamic(
+  () => import('./SubGoalPlanGraph').then((m) => m.SubGoalPlanGraph),
+  { ssr: false }
+);
 
 export { GoalWorkflowStepper } from './detail/GoalWorkflowStepper';
 export { GoalSatisfactionCard } from './detail/GoalSatisfactionCard';

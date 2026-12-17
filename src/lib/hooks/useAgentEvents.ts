@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { createOutputBatcher, type OutputBatch, type OutputBatcher } from '../agents/outputBatcher';
+import { getAgentOutputOffset, recordAgentOutputOffset } from '../agents/events/registry';
 import {
   onAgentOutput,
   onAgentStatus,
@@ -22,17 +23,12 @@ export function useAgentEvents(
   }, [onOutput, onStatus]);
 }
 
-/**
- * How far each agent's output has come, by the offset Rust stamped on the
- * newest batch heard. One number per agent the session ever ran.
- */
-const outputOffsets = new Map<string, number>();
 /** The batcher of the mounted listener, so output can be flushed from outside React. */
 let liveBatcher: OutputBatcher | null = null;
 
 /** Bytes the agent has emitted as far as this window has heard; 0 if never. */
 export function agentOutputOffset(agentId: string): number {
-  return outputOffsets.get(agentId) ?? 0;
+  return getAgentOutputOffset(agentId);
 }
 
 /**
@@ -62,7 +58,7 @@ export function useBatchedAgentEvents(
     const batcher = createOutputBatcher(onBatch);
     liveBatcher = batcher;
     const unsubOutput = onAgentOutput((event) => {
-      outputOffsets.set(event.agentId, event.endOffset);
+      recordAgentOutputOffset(event.agentId, event.endOffset);
       batcher.push(event.agentId, event.line);
     });
     const unsubStatus = onAgentStatus((event) => {

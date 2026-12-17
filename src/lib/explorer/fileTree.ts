@@ -32,12 +32,14 @@ export interface FlatTreeEntry {
  * directories excluded) in on-screen order. Shift-range selection and
  * arrow-key navigation both walk this — it's what "next row" actually means.
  */
-export function flattenVisibleTree(nodes: FileTreeNode[]): FlatTreeEntry[] {
-  const out: FlatTreeEntry[] = [];
+export function flattenVisibleTree(
+  nodes: FileTreeNode[],
+  out: FlatTreeEntry[] = []
+): FlatTreeEntry[] {
   for (const node of nodes) {
     out.push({ path: node.path, isDirectory: node.isDirectory });
     if (node.isDirectory && node.expanded && node.children?.length) {
-      out.push(...flattenVisibleTree(node.children));
+      flattenVisibleTree(node.children, out);
     }
   }
   return out;
@@ -49,12 +51,15 @@ export interface VisibleRow {
 }
 
 /** The visible rows in on-screen order with their nesting depth — what the explorer renders. */
-export function flattenVisibleNodes(nodes: FileTreeNode[], depth = 0): VisibleRow[] {
-  const out: VisibleRow[] = [];
+export function flattenVisibleNodes(
+  nodes: FileTreeNode[],
+  depth = 0,
+  out: VisibleRow[] = []
+): VisibleRow[] {
   for (const node of nodes) {
     out.push({ node, depth });
     if (node.isDirectory && node.expanded && node.children?.length) {
-      out.push(...flattenVisibleNodes(node.children, depth + 1));
+      flattenVisibleNodes(node.children, depth + 1, out);
     }
   }
   return out;

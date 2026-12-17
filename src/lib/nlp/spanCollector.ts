@@ -10,15 +10,14 @@ export interface HighlightSpan {
 }
 
 export class SpanCollector {
-  private occupied = new Set<number>();
   readonly spans: HighlightSpan[] = [];
 
   add(from: number, to: number, type: HighlightSpan['type']): boolean {
     if (from < 0 || from >= to) return false;
-    for (let i = from; i < to; i++) {
-      if (this.occupied.has(i)) return false;
+    for (let i = 0; i < this.spans.length; i++) {
+      const existing = this.spans[i];
+      if (from < existing.to && to > existing.from) return false;
     }
-    for (let i = from; i < to; i++) this.occupied.add(i);
     this.spans.push({ from, to, type });
     return true;
   }

@@ -137,8 +137,14 @@ interface Bucket {
   label: string;
 }
 
-function bucketFor(row: AgentUsageRow, by: UsageGroupBy, ctx: UsageGroupContext): Bucket {
-  const ticket = row.ticketId === null ? undefined : ctx.tickets.find((t) => t.id === row.ticketId);
+interface IndexedUsageContext {
+  ticketsById: Map<string, TicketRef>;
+  epicsById: Map<string, { id: string; name: string }>;
+  goalsById: Map<string, { id: string; name: string }>;
+}
+
+function bucketFor(row: AgentUsageRow, by: UsageGroupBy, ctx: IndexedUsageContext): Bucket {
+  const ticket = row.ticketId === null ? undefined : ctx.ticketsById.get(row.ticketId);
   const unattributed = { key: UNATTRIBUTED, label: UNATTRIBUTED };
   switch (by) {
     case 'ticket':
@@ -149,13 +155,13 @@ function bucketFor(row: AgentUsageRow, by: UsageGroupBy, ctx: UsageGroupContext)
       return ticket ? { key: ticket.status, label: ticket.status } : unattributed;
     case 'epic': {
       if (!ticket) return unattributed;
-      const epic = ctx.epics.find((e) => e.id === ticket.epicId);
+      const epic = ctx.epicsById.get(ticket.epicId);
       return { key: ticket.epicId, label: epic?.name ?? ticket.epicId };
     }
     case 'goal': {
       const goalId = row.goalId ?? ticket?.goalId ?? null;
       if (goalId === null) return unattributed;
-      const goal = ctx.goals.find((g) => g.id === goalId);
+      const goal = ctx.goalsById.get(goalId);
       return { key: goalId, label: goal?.name ?? goalId };
     }
     case 'provider':
@@ -184,9 +190,14 @@ export function groupUsage(
   by: UsageGroupBy,
   ctx: UsageGroupContext
 ): UsageGroup[] {
+  const indexedCtx: IndexedUsageContext = {
+    ticketsById: new Map(ctx.tickets.map((t) => [t.id, t])),
+    epicsById: new Map(ctx.epics.map((e) => [e.id, e])),
+    goalsById: new Map(ctx.goals.map((g) => [g.id, g])),
+  };
   const buckets = new Map<string, { label: string; rows: AgentUsageRow[] }>();
   for (const row of rows) {
-    const { key, label } = bucketFor(row, by, ctx);
+    const { key, label } = bucketFor(row, by, indexedCtx);
     const bucket = buckets.get(key) ?? { label, rows: [] };
     bucket.rows.push(row);
     buckets.set(key, bucket);

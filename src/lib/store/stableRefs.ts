@@ -57,9 +57,14 @@ export function changedFields<S extends object>(current: S, next: Partial<S>): P
   for (const key of Object.keys(next) as (keyof S)[]) {
     const was = current[key];
     const now = next[key] as S[keyof S];
-    const kept = isRowArray(was) && isRowArray(now) ? (reuseRows(was, now) as S[keyof S]) : now;
-    if (kept === was || sameValue(was, kept)) continue;
-    patch[key] = kept;
+    if (isRowArray(was) && isRowArray(now)) {
+      const kept = reuseRows(was, now) as S[keyof S];
+      if (kept === was) continue;
+      patch[key] = kept;
+      continue;
+    }
+    if (sameValue(was, now)) continue;
+    patch[key] = now;
   }
   return patch;
 }

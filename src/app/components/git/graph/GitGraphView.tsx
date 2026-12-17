@@ -152,11 +152,17 @@ export function GitGraphView({ repoPath }: { repoPath: string }) {
     [showMenu]
   );
 
-  const selectedIndex =
-    commits && selectedOid ? commits.findIndex((c) => c.oid === selectedOid) : -1;
+  const indexByOid = useMemo(() => {
+    const map = new Map<string, number>();
+    if (commits) {
+      for (let i = 0; i < commits.length; i++) map.set(commits[i].oid, i);
+    }
+    return map;
+  }, [commits]);
+  const selectedIndex = selectedOid ? (indexByOid.get(selectedOid) ?? -1) : -1;
   const matchPositions = useMemo(
-    () => (commits ? matchOids.map((oid) => commits.findIndex((c) => c.oid === oid)) : []),
-    [commits, matchOids]
+    () => (commits ? matchOids.map((oid) => indexByOid.get(oid) ?? -1) : []),
+    [commits, indexByOid, matchOids]
   );
   const matchIndex = matchOids.findIndex((oid) => oid === selectedOid);
 

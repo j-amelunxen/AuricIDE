@@ -4,7 +4,7 @@ import { patchForHunkAction } from '../git/hunkPatch';
 import { commitRouteFor } from '../git/merge/commitRoute';
 import { markCommentsSent, newReviewCommentId, type ReviewComment } from '../git/reviewComments';
 import { isStaged, isUnstagedTracked, isUntracked } from '../git/statusSplit';
-import type { BranchInfo, GitFileStatus, GitRepoRef, GitWorktree } from '../tauri/git';
+import type { BlameHunk, BranchInfo, GitFileStatus, GitRepoRef, GitWorktree } from '../tauri/git';
 import {
   discoverGitRepos,
   commitChanges,
@@ -43,6 +43,25 @@ import {
 import { sameValue } from './stableRefs';
 
 export type { ScmView, HunkNavDirection, GitRepoState, GitSlice };
+
+const MAX_BLAME_CACHE = 50;
+
+function withCappedBlame(
+  current: Record<string, BlameHunk[]>,
+  key: string,
+  hunks: BlameHunk[]
+): Record<string, BlameHunk[]> {
+  const next = { ...current };
+  if (key in next) delete next[key];
+  const keys = Object.keys(next);
+  if (keys.length >= MAX_BLAME_CACHE) {
+    for (let i = 0; i <= keys.length - MAX_BLAME_CACHE; i++) {
+      delete next[keys[i]];
+    }
+  }
+  next[key] = hunks;
+  return next;
+}
 
 interface RepoStatusResult {
   ref: GitRepoRef;
@@ -190,16 +209,24 @@ export const createGitSlice: StateCreator<StoreState, [], [], GitSlice> = (set, 
       try {
         const hunks = await gitBlame(repoPath, filePath);
         set((s) => ({
-          blameByPath: { ...s.blameByPath, [key]: hunks },
+          blameByPath: withCappedBlame(s.blameByPath, key, hunks),
           blameLoading: false,
         }));
       } catch {
         set((s) => ({
-          blameByPath: { ...s.blameByPath, [key]: [] },
+          blameByPath: withCappedBlame(s.blameByPath, key, []),
           blameLoading: false,
         }));
       }
     },
+
+    clearBlamePath: (absPath) =>
+      set((s) => {
+        if (!(absPath in s.blameByPath)) return s;
+        const next = { ...s.blameByPath };
+        delete next[absPath];
+        return { blameByPath: next };
+      }),
 
     requestHunkNav: (dir) =>
       set((s) => ({ hunkNavNonce: s.hunkNavNonce + 1, hunkNavDirection: dir })),

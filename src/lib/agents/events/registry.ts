@@ -28,6 +28,15 @@ interface AgentRuntime {
  * without forcing a `set()` on every one of them.
  */
 const runtimeByAgent = new Map<string, AgentRuntime>();
+const outputOffsets = new Map<string, number>();
+
+export function recordAgentOutputOffset(agentId: string, endOffset: number): void {
+  outputOffsets.set(agentId, endOffset);
+}
+
+export function getAgentOutputOffset(agentId: string): number {
+  return outputOffsets.get(agentId) ?? 0;
+}
 
 function runtimeFor(agentId: string, providerId: string | undefined): AgentRuntime {
   const existing = runtimeByAgent.get(agentId);
@@ -112,9 +121,13 @@ export function pruneAgentRuntime(keepAgentIds: Iterable<string>): void {
   for (const id of runtimeByAgent.keys()) {
     if (!keep.has(id)) runtimeByAgent.delete(id);
   }
+  for (const id of outputOffsets.keys()) {
+    if (!keep.has(id)) outputOffsets.delete(id);
+  }
 }
 
 /** Test-only: clears every tracked runtime record so tests don't leak state into each other. */
 export function resetAgentExtractors(): void {
   runtimeByAgent.clear();
+  outputOffsets.clear();
 }

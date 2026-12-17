@@ -1,5 +1,6 @@
 import { invoke } from '../tauri/invoke';
 import { useStore } from '../store';
+import { dragPointToClient, nativeDragPointSpace } from '../ui/dragPoint';
 
 /**
  * Warp-style image handling for terminals: pasting an image saves it to the
@@ -156,9 +157,11 @@ export function attachPathDrop(
   let disposed = false;
 
   const isInside = (position: DragDropPosition): boolean => {
-    const scale = window.devicePixelRatio || 1;
-    const x = position.x / scale;
-    const y = position.y / scale;
+    const { x, y } = dragPointToClient(
+      position,
+      window.devicePixelRatio || 1,
+      nativeDragPointSpace()
+    );
     const rect = container.getBoundingClientRect();
     if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return false;
     // Rects alone can't distinguish stacked terminal tabs (inactive ones are
@@ -201,7 +204,8 @@ export function attachPathDrop(
 /**
  * Insert dropped file paths into the terminal. Tauri swallows HTML5 file
  * drops, so this listens to the webview drag-drop event and hit-tests the
- * (physical-pixel) drop position against the container.
+ * drop position against the container. See `dragPointToClient` for which
+ * machines report points and which report physical pixels.
  *
  * `onInsert` fires only when a path actually went in — a native drag moves no
  * keyboard focus, so the caller uses it to hand the keyboard to the terminal

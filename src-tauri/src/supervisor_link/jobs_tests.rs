@@ -341,3 +341,21 @@ fn setting_the_clock_back_frees_no_slot() {
     assert_eq!(jobs.count_in_window("/a", started + WINDOW_MS - 1), (1, 1));
     assert_eq!(jobs.count_in_window("/a", started + WINDOW_MS), (0, 0));
 }
+
+#[test]
+fn in_memory_jobs_prune_old_finished_entries_past_cap() {
+    let jobs = Jobs::default();
+    let now = 10 * WINDOW_MS;
+    for n in 0..(KEEP_FINISHED_MAX + 15) {
+        let mut job = record(&format!("old-{n}"), "/a", now - 3 * WINDOW_MS + n as u64);
+        job.status = JobStatus::Finished;
+        jobs.start(job, now);
+    }
+    let state = jobs.lock();
+    assert!(
+        state.jobs.len() <= KEEP_FINISHED_MAX,
+        "in-memory jobs should be pruned to <= {}, got {}",
+        KEEP_FINISHED_MAX,
+        state.jobs.len()
+    );
+}

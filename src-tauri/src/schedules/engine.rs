@@ -33,7 +33,13 @@ pub fn every_occurrences(
 
     if unit == vocabulary::HOUR {
         let step = chrono::Duration::hours(n);
-        let mut at = anchor;
+        let step_secs = step.num_seconds();
+        let mut at = if from > anchor && step_secs > 0 {
+            let skip = (from - anchor).num_seconds() / step_secs;
+            anchor + chrono::Duration::seconds(skip * step_secs)
+        } else {
+            anchor
+        };
         for _ in 0..MAX_ITERATIONS {
             if at > now {
                 next_due = Some(at);
@@ -54,7 +60,20 @@ pub fn every_occurrences(
         .as_deref()
         .and_then(|raw| NaiveTime::parse_from_str(raw, "%H:%M").ok())
         .unwrap_or_else(|| anchor_local.time());
-    let mut date = anchor_local.date_naive();
+    let anchor_date = anchor_local.date_naive();
+    let from_local_date = from.with_timezone(&tz).date_naive();
+    // Subtract 1 day safety margin so DST transitions near midnight never skip past `from`.
+    let safe_target = from_local_date
+        .checked_sub_days(Days::new(1))
+        .unwrap_or(from_local_date);
+    let mut date = if safe_target > anchor_date && step_days > 0 {
+        let skip = (safe_target - anchor_date).num_days() as u64 / step_days;
+        anchor_date
+            .checked_add_days(Days::new(skip * step_days))
+            .unwrap_or(anchor_date)
+    } else {
+        anchor_date
+    };
 
     for _ in 0..MAX_ITERATIONS {
         let at = resolve_local(tz, date.and_time(time));

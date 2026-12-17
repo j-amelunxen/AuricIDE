@@ -1,4 +1,4 @@
-import { AGENT_LOG_MAX_ROWS, loadAppConfig } from '../../config/appConfig';
+import { AGENT_LOG_MAX_ROWS, APP_CONFIG_KEYS, loadAppConfig } from '../../config/appConfig';
 import { agentLogAppend, agentLogPrune, type PersistedAgentEvent } from '../../tauri/agentLog';
 import { truncateLabel } from './providers/shared';
 import { redactSecrets } from './redact';
@@ -30,7 +30,13 @@ export interface AgentLogSubject {
 let pending: PersistedAgentEvent[] = [];
 
 function persistenceEnabled(): boolean {
-  return loadAppConfig().agentLogPersist;
+  try {
+    return typeof localStorage !== 'undefined'
+      ? localStorage.getItem(APP_CONFIG_KEYS.agentLogPersist) === 'true'
+      : false;
+  } catch {
+    return false;
+  }
 }
 
 /**

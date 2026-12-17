@@ -987,16 +987,30 @@ pub async fn rename_agent_impl(
 /// Longest the app's shutdown waits for the runs still alive to be booked.
 const SHUTDOWN_BOOKING_BUDGET: std::time::Duration = std::time::Duration::from_secs(2);
 
+pub(crate) async fn drain_and_terminate_agents(
+    state: &AgentManagerState,
+) -> Vec<(AgentInfo, Option<UsageCapture>)> {
+    let drained: Vec<AgentSession> = {
+        let mut manager = state.lock().await;
+        manager.agents.drain().map(|(_, process)| process).collect()
+    };
+    tokio::task::spawn_blocking(move || {
+        let mut runs = Vec::with_capacity(drained.len());
+        for mut process in drained {
+            process.pty.remove();
+            let _ = process.child.kill();
+            let _ = process.child.wait();
+            runs.push((process.info, process.usage));
+        }
+        runs
+    })
+    .await
+    .unwrap_or_default()
+}
+
 pub async fn cleanup_all_agents(app: AppHandle) {
     let state = app.state::<AgentManagerState>();
-    let drained: Vec<(AgentInfo, Option<UsageCapture>)> = {
-        let mut manager = state.lock().await;
-        manager
-            .agents
-            .drain()
-            .map(|(_, process)| (process.info, process.usage))
-            .collect()
-    };
+    let drained = drain_and_terminate_agents(&state).await;
     book_at_shutdown(&app, drained).await;
 }
 

@@ -30,22 +30,29 @@ export function buildNodes(
   let changed = entries.length !== existing.length;
   const nodes = entries.map((e, i) => {
     const prev = byPath.get(e.path);
-    const gitStatus = resolve(e.path);
-    if (prev && sameNode(prev, e, gitStatus)) {
+    // A listing that does not know a folder date must not wipe one the tree
+    // already has. Dates only move forward; an in-flight shallow read can
+    // otherwise land after the seeding walk and clear the glow.
+    const entry =
+      e.newestFileCreatedAt === undefined && prev?.newestFileCreatedAt !== undefined
+        ? { ...e, newestFileCreatedAt: prev.newestFileCreatedAt }
+        : e;
+    const gitStatus = resolve(entry.path);
+    if (prev && sameNode(prev, entry, gitStatus)) {
       if (existing[i] !== prev) changed = true;
       return prev;
     }
     changed = true;
     return {
-      name: e.name,
-      path: e.path,
-      isDirectory: e.isDirectory,
+      name: entry.name,
+      path: entry.path,
+      isDirectory: entry.isDirectory,
       expanded: prev?.expanded ?? false,
-      children: prev?.children ?? (e.isDirectory ? [] : undefined),
+      children: prev?.children ?? (entry.isDirectory ? [] : undefined),
       gitStatus,
-      createdAt: e.createdAt,
-      newestFileCreatedAt: e.newestFileCreatedAt,
-      modifiedAt: e.modifiedAt,
+      createdAt: entry.createdAt,
+      newestFileCreatedAt: entry.newestFileCreatedAt,
+      modifiedAt: entry.modifiedAt,
     };
   });
   return changed ? { nodes, changed } : { nodes: existing as FileNode[], changed };

@@ -32,6 +32,55 @@ describe('mermaidWidgetExtension', () => {
     expect(vi.mocked(mermaid.render).mock.calls[0][1]).toBe('graph TD\n  A-->B');
     view.destroy();
   });
+
+  it('does not dispatch onto a destroyed EditorView when render resolves after destroy', async () => {
+    let resolveRender!: (res: { svg: string }) => void;
+    vi.mocked(mermaid.render).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRender = resolve;
+        }) as never
+    );
+    const view = createView('```mermaid\ngraph TD\n  X-->Y\n```\n');
+    const dispatchSpy = vi.spyOn(view, 'dispatch');
+    await vi.waitFor(() => expect(mermaid.render).toHaveBeenCalledTimes(1));
+
+    view.destroy();
+    resolveRender({ svg: '<svg>late</svg>' });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(dispatchSpy).not.toHaveBeenCalled();
+  });
+
+  it('caps the SVG cache with LRU eviction at 64 entries', async () => {
+    vi.useFakeTimers();
+    try {
+      const view = createView('# Start');
+      for (let i = 0; i < 66; i++) {
+        const doc = `\`\`\`mermaid\ngraph TD\n  A${i}-->B${i}\n\`\`\`\n`;
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: doc } });
+        await vi.advanceTimersByTimeAsync(350);
+        expect(mermaid.render).toHaveBeenCalledTimes(i + 1);
+      }
+
+      vi.mocked(mermaid.render).mockClear();
+      // Entry 65 (most recent) must still be cached (0 renders)
+      const recent = '```mermaid\ngraph TD\n  A65-->B65\n```\n';
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: recent } });
+      await vi.advanceTimersByTimeAsync(350);
+      expect(mermaid.render).toHaveBeenCalledTimes(0);
+
+      // Entry 0 (oldest) was evicted past 64, so it renders again
+      const oldest = '```mermaid\ngraph TD\n  A0-->B0\n```\n';
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: oldest } });
+      await vi.advanceTimersByTimeAsync(350);
+      expect(mermaid.render).toHaveBeenCalledTimes(1);
+      view.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('MermaidWidget', () => {

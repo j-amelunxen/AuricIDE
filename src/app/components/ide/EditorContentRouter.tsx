@@ -1,3 +1,4 @@
+import dynamic from 'next/dynamic';
 import type { DiffTabState } from '@/lib/git/diffTab';
 import type { useIDEState } from '@/lib/hooks/useIDEState';
 import type { useIDEHandlers } from '@/lib/hooks/useIDEHandlers';
@@ -9,13 +10,26 @@ import { ReviewView } from '../git/review/ReviewView';
 import { useStore } from '@/lib/store';
 import { ImageViewer } from '../editor/ImageViewer';
 import { VideoViewer } from '../editor/VideoViewer';
-import { PDFViewer } from '../editor/PDFViewer';
 import { HtmlViewer } from '../editor/HtmlViewer';
-import { ObsidianCanvasView } from '../obsidian-canvas/ObsidianCanvasView';
-import { CanvasView } from '../canvas/CanvasView';
-import { MindmapView } from '../mindmap/MindmapView';
-import { ExcalidrawViewer } from '../excalidraw/ExcalidrawViewer';
 import { MarkdownEditor } from '../editor/MarkdownEditor';
+
+const PDFViewer = dynamic(() => import('../editor/PDFViewer').then((m) => m.PDFViewer), {
+  ssr: false,
+});
+const ObsidianCanvasView = dynamic(
+  () => import('../obsidian-canvas/ObsidianCanvasView').then((m) => m.ObsidianCanvasView),
+  { ssr: false }
+);
+const CanvasView = dynamic(() => import('../canvas/CanvasView').then((m) => m.CanvasView), {
+  ssr: false,
+});
+const MindmapView = dynamic(() => import('../mindmap/MindmapView').then((m) => m.MindmapView), {
+  ssr: false,
+});
+const ExcalidrawViewer = dynamic(
+  () => import('../excalidraw/ExcalidrawViewer').then((m) => m.ExcalidrawViewer),
+  { ssr: false }
+);
 
 interface EditorContentRouterProps {
   state: ReturnType<typeof useIDEState>;

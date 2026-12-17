@@ -174,7 +174,12 @@ export const createUISlice: StateCreator<StoreState, [], [], UISlice> = (set, ge
       terminalLogs: tab ? state.terminalLogs.filter((l) => l.tab !== tab) : [],
     })),
 
-  setCursorPos: (line, col) => set({ cursorPos: { line, col } }),
+  setCursorPos: (line, col) =>
+    set((state) =>
+      state.cursorPos.line === line && state.cursorPos.col === col
+        ? state
+        : { cursorPos: { line, col } }
+    ),
 
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
 

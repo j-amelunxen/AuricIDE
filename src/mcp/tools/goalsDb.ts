@@ -8,6 +8,7 @@ import { decideGoalCompletion, type GoalCompletion } from '../../lib/goals/goalC
 import {
   bundleHold,
   bundleMembers,
+  createGoalBlockerLookup,
   goalBlockers,
   introducedDependencyErrors,
   normalizeBundle,
@@ -692,14 +693,6 @@ export function materializeGoalPlan(
   return materialize();
 }
 
-function ticketsForGoal(db: Database.Database, goalId: string): TicketSummaryRow[] {
-  return db
-    .prepare(
-      'SELECT id, name, status, priority FROM pm_tickets WHERE goal_id = ? ORDER BY sort_order'
-    )
-    .all(goalId) as TicketSummaryRow[];
-}
-
 export function goalDependsOnIds(db: Database.Database, goalId: string): string[] {
   const rows = db
     .prepare(
@@ -714,8 +707,48 @@ export function goalBlockedByInfo(db: Database.Database, goalId: string): GoalBl
   return goalBlockers(goals, edges, goalId);
 }
 
+function toDependencyGoal(row: GoalRow): DependencyGoal {
+  return {
+    id: row.id,
+    parentId: row.parent_id,
+    status: row.status as DependencyGoal['status'],
+    bundle: row.bundle,
+  };
+}
+
 export function getGoalTree(db: Database.Database, rootId?: string): GoalTreeNode[] {
   const all = listGoals(db);
+  const allEdgeRows = allEdgeRowsRaw(db);
+  const allTicketRows = db
+    .prepare(
+      'SELECT id, name, status, priority, goal_id FROM pm_tickets WHERE goal_id IS NOT NULL ORDER BY sort_order'
+    )
+    .all() as Array<TicketSummaryRow & { goal_id: string }>;
+
+  const ticketsByGoal = new Map<string, TicketSummaryRow[]>();
+  for (const t of allTicketRows) {
+    const summary: TicketSummaryRow = {
+      id: t.id,
+      name: t.name,
+      status: t.status,
+      priority: t.priority,
+    };
+    const bucket = ticketsByGoal.get(t.goal_id) ?? [];
+    bucket.push(summary);
+    ticketsByGoal.set(t.goal_id, bucket);
+  }
+
+  const dependsOnByGoal = new Map<string, string[]>();
+  const depEdges: GoalDependencyEdge[] = [];
+  for (const edge of allEdgeRows) {
+    const bucket = dependsOnByGoal.get(edge.goal_id) ?? [];
+    bucket.push(edge.depends_on_goal_id);
+    dependsOnByGoal.set(edge.goal_id, bucket);
+    depEdges.push(toEdge(edge));
+  }
+
+  const lookupBlockers = createGoalBlockerLookup(all.map(toDependencyGoal), depEdges);
+
   const byParent = new Map<string | null, GoalRow[]>();
   for (const goal of all) {
     const key = goal.parent_id;
@@ -729,9 +762,9 @@ export function getGoalTree(db: Database.Database, rootId?: string): GoalTreeNod
     const childRows = (byParent.get(goal.id) ?? []).filter((c) => !seen.has(c.id));
     return {
       ...goal,
-      tickets: ticketsForGoal(db, goal.id),
-      dependsOn: goalDependsOnIds(db, goal.id),
-      blockedBy: goalBlockedByInfo(db, goal.id),
+      tickets: ticketsByGoal.get(goal.id) ?? [],
+      dependsOn: dependsOnByGoal.get(goal.id) ?? [],
+      blockedBy: lookupBlockers(goal.id),
       children: childRows.map((c) => build(c, seen)),
     };
   };
@@ -899,17 +932,21 @@ export function listGoalDependencies(
   db: Database.Database,
   scope: { goalId?: string; parentId?: string }
 ): ListGoalDependenciesResult {
-  const { goals, edges } = loadDependencyGraph(db);
-  const allEdgeRows = allEdgeRowsRaw(db);
   const allGoalRows = listGoals(db);
+  const allEdgeRows = allEdgeRowsRaw(db);
+  const goals = allGoalRows.map(toDependencyGoal);
+  const edges = allEdgeRows.map(toEdge);
+  const lookupBlockers = createGoalBlockerLookup(goals, edges);
 
   if (scope.parentId) {
-    if (!getGoal(db, scope.parentId)) throw new Error(`Goal '${scope.parentId}' not found`);
-    const children = siblingsOf(db, scope.parentId);
+    if (!allGoalRows.some((g) => g.id === scope.parentId)) {
+      throw new Error(`Goal '${scope.parentId}' not found`);
+    }
+    const children = allGoalRows.filter((g) => g.parent_id === scope.parentId);
     const childIds = new Set(children.map((c) => c.id));
     const scopedEdgeRows = allEdgeRows.filter((e) => childIds.has(e.goal_id));
     const blocked = children
-      .map((c) => ({ goalId: c.id, blockers: goalBlockers(goals, edges, c.id) }))
+      .map((c) => ({ goalId: c.id, blockers: lookupBlockers(c.id) }))
       .filter((b) => b.blockers.length > 0);
     return {
       edges: scopedEdgeRows.map(toEdgeRow),
@@ -920,12 +957,14 @@ export function listGoalDependencies(
   }
 
   if (scope.goalId) {
-    if (!getGoal(db, scope.goalId)) throw new Error(`Goal '${scope.goalId}' not found`);
+    if (!allGoalRows.some((g) => g.id === scope.goalId)) {
+      throw new Error(`Goal '${scope.goalId}' not found`);
+    }
     const touching = allEdgeRows.filter(
       (e) => e.goal_id === scope.goalId || e.depends_on_goal_id === scope.goalId
     );
     const memberIds = new Set(bundleMembers(goals, scope.goalId));
-    const blockers = goalBlockers(goals, edges, scope.goalId);
+    const blockers = lookupBlockers(scope.goalId);
     return {
       edges: touching.map(toEdgeRow),
       bundles: bundlesAmong(allGoalRows.filter((g) => memberIds.has(g.id))),
@@ -934,7 +973,7 @@ export function listGoalDependencies(
   }
 
   const blocked = allGoalRows
-    .map((g) => ({ goalId: g.id, blockers: goalBlockers(goals, edges, g.id) }))
+    .map((g) => ({ goalId: g.id, blockers: lookupBlockers(g.id) }))
     .filter((b) => b.blockers.length > 0);
   return {
     edges: allEdgeRows.map(toEdgeRow),

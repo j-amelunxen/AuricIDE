@@ -4,7 +4,7 @@ import type { PmTicket } from '../pm/types';
 import type { AgentInfo } from '../agents/types';
 import { getSiblingWaves } from '../goals/model/goalDependencyAdapters';
 import { getGoalWorkProgress } from '../goals/model/goalSatisfaction';
-import { getRootGoals, getGoalChildren } from '../goals/model/goalTreeHelpers';
+import { getRootGoals } from '../goals/model/goalTreeHelpers';
 
 export interface OrchestrationNodeData {
   label: string;
@@ -85,6 +85,16 @@ function buildDependencyEdges(
 
 /** BFS depth of every goal from its root; doubles as the set of rendered goals. */
 function computeGoalDepths(goals: PmGoal[]): Map<string, number> {
+  const childrenByParent = new Map<string, PmGoal[]>();
+  for (const g of goals) {
+    if (g.parentId === null || g.parentId === undefined) continue;
+    let list = childrenByParent.get(g.parentId);
+    if (!list) {
+      list = [];
+      childrenByParent.set(g.parentId, list);
+    }
+    list.push(g);
+  }
   const depthOf = new Map<string, number>();
   let frontier = getRootGoals(goals);
   let depth = 0;
@@ -93,7 +103,14 @@ function computeGoalDepths(goals: PmGoal[]): Map<string, number> {
     for (const goal of frontier) {
       if (depthOf.has(goal.id)) continue;
       depthOf.set(goal.id, depth);
-      next.push(...getGoalChildren(goals, goal.id));
+      const children = childrenByParent.get(goal.id);
+      if (!children) continue;
+      if (children.length > 1) {
+        children.sort(
+          (a, b) => a.sortOrder - b.sortOrder || a.createdAt.localeCompare(b.createdAt)
+        );
+      }
+      for (const c of children) next.push(c);
     }
     frontier = next;
     depth += 1;

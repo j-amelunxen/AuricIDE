@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { dragPointToClient, nativeDragPointSpace } from '@/lib/ui/dragPoint';
 import { dropTargetAt, elementAt } from './dropTarget';
 
 /**
  * Files dragged in from Finder. Tauri takes native drops over the webview
  * (see `useTreeDrag`), so they arrive as webview drag-drop events with
- * absolute paths and a physical-pixel position, never as DOM `drop` events.
- * The position is hit-tested against the tree the same way a row drag is.
+ * absolute paths, never as DOM `drop` events. The position is converted to
+ * CSS pixels (`dragPointToClient`) and hit-tested like a row drag.
  *
  * In browser mode there is no such event source and the hook does nothing.
  */
@@ -34,8 +35,12 @@ export function useExternalTreeDrop({
     let carriesPaths = false;
 
     const targetAt = (position: { x: number; y: number }) => {
-      const scale = window.devicePixelRatio || 1;
-      const hit = elementAt(position.x / scale, position.y / scale);
+      const point = dragPointToClient(
+        position,
+        window.devicePixelRatio || 1,
+        nativeDragPointSpace()
+      );
+      const hit = elementAt(point.x, point.y);
       return dropTargetAt(hit, paneRef.current, latest.current.rootPath)?.dir ?? null;
     };
 

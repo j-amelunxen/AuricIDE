@@ -16,6 +16,17 @@ vi.mock('@/lib/agents/events/persistence', () => ({
 // The only sub-hook not stubbed blind: it is the entry point of the wiring
 // under test, so the test needs the callback the hook hands it.
 let notifyWatcher: ((event: FsChangeEvent) => void) | null = null;
+const datesReady = vi.hoisted(() => ({
+  notify: null as ((root: string) => void) | null,
+}));
+vi.mock('@/lib/tauri/watcher', () => ({
+  onFolderDatesReady: (cb: (root: string) => void) => {
+    datesReady.notify = cb;
+    return () => {
+      datesReady.notify = null;
+    };
+  },
+}));
 vi.mock('@/lib/hooks/useFileWatcher', () => ({
   useFileWatcher: (_rootPath: string | null, onEvent: (event: FsChangeEvent) => void) => {
     notifyWatcher = onEvent;
@@ -114,6 +125,7 @@ vi.mock('@/lib/tauri/agentWaiting', () => ({
 }));
 
 import type { FsChangeEvent } from '@/lib/tauri/watcher';
+import { useStore } from '@/lib/store';
 import { useIDEActions } from './useIDEActions';
 import type { IDEState } from './ide/liveIDEState';
 import { type useIDEHandlers } from './useIDEHandlers';
@@ -141,9 +153,11 @@ const state = {
   updateAgentStatus: vi.fn(),
 } as unknown as IDEState;
 
+const handleFolderDatesReady = vi.fn();
 const handlers = {
   handleRefresh: vi.fn(),
   handleRefreshDirs: vi.fn(),
+  handleFolderDatesReady,
   loadTabContent: vi.fn(),
   handleCommandExecute: vi.fn(),
   handleOpenRecent: vi.fn(),
@@ -203,6 +217,21 @@ describe('useIDEActions – the file watcher’s route to the tree refresh', () 
       });
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('applies folder dates when seeding finishes for the open project', () => {
+    const previous = useStore.getState().rootPath;
+    useStore.setState({ rootPath: '/p' });
+    handleFolderDatesReady.mockClear();
+    try {
+      renderHook(() => useIDEActions(state, handlers));
+      datesReady.notify?.('/other');
+      datesReady.notify?.('/p');
+      expect(handleFolderDatesReady).toHaveBeenCalledTimes(1);
+      expect(handleFolderDatesReady).toHaveBeenCalledWith('/p');
+    } finally {
+      useStore.setState({ rootPath: previous });
     }
   });
 });

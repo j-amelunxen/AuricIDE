@@ -46,6 +46,7 @@ import {
   completeRunForAgent,
   reconcileAgentRuntimeState,
   willConductorRetry,
+  withoutAgentIds,
   withoutAgentRecords,
   withoutColors,
   persistLaunchGoalRun,
@@ -418,6 +419,8 @@ export async function handleKillRunningAgent(
     ),
     minimizedAgentIds: get().minimizedAgentIds.filter((id) => id !== agentId),
     agentColors: withoutColors(get().agentColors, (id) => id === agentId),
+    reviewedAgentIds: get().reviewedAgentIds.filter((id) => id !== agentId),
+    agentSpawnConfigs: withoutAgentIds(get().agentSpawnConfigs, (id) => id === agentId),
   });
 
   void flushAgentLog();
@@ -590,6 +593,12 @@ export function handleUpdateAgentStatus(
     void flushAgentLog();
   }
 
+  const currentAgent = get().agents.find((a) => a.id === agentId);
+  if (!currentAgent) return;
+  if (currentAgent.status === status && (!stopped || currentAgent.finishedAt !== undefined)) {
+    return;
+  }
+
   const updatedAgents = get().agents.map((a) =>
     a.id === agentId
       ? {
@@ -669,6 +678,8 @@ export async function handleStopAgents(
     ),
     minimizedAgentIds: minimizedAgentIds.filter((id) => !killedIds.has(id)),
     agentColors: withoutColors(get().agentColors, (id) => killedIds.has(id)),
+    reviewedAgentIds: get().reviewedAgentIds.filter((id) => !killedIds.has(id)),
+    agentSpawnConfigs: withoutAgentIds(get().agentSpawnConfigs, (id) => killedIds.has(id)),
   });
 
   void flushAgentLog();

@@ -148,9 +148,10 @@ class WaitsFor {
     if (from === to) return [from];
     const previous = new Map<string, string>();
     const queue = [from];
+    let head = 0;
     const seen = new Set<string>([from]);
-    while (queue.length > 0) {
-      const node = queue.shift() as string;
+    while (head < queue.length) {
+      const node = queue[head++];
       for (const next of this.arcs.get(node) ?? []) {
         if (seen.has(next)) continue;
         seen.add(next);
@@ -160,9 +161,9 @@ class WaitsFor {
           let cursor = to;
           while (cursor !== from) {
             cursor = previous.get(cursor) as string;
-            result.unshift(cursor);
+            result.push(cursor);
           }
-          return result;
+          return result.reverse();
         }
         queue.push(next);
       }
@@ -267,22 +268,30 @@ export interface GoalBlocker {
   viaGoalId: string;
 }
 
-/**
- * What keeps `goalId` from starting: every open goal it waits for, through its
- * own edges or an ancestor's, with bundle targets expanded to all members.
- */
-export function goalBlockers(
-  goals: readonly DependencyGoal[],
-  edges: readonly GoalDependencyEdge[],
+function buildEdgesByGoal(edges: readonly GoalDependencyEdge[]): Map<string, GoalDependencyEdge[]> {
+  const edgesByGoal = new Map<string, GoalDependencyEdge[]>();
+  for (const edge of edges) {
+    let list = edgesByGoal.get(edge.goalId);
+    if (!list) {
+      list = [];
+      edgesByGoal.set(edge.goalId, list);
+    }
+    list.push(edge);
+  }
+  return edgesByGoal;
+}
+
+function goalBlockersFromIndex(
+  index: Index,
+  edgesByGoal: Map<string, GoalDependencyEdge[]>,
   goalId: string
 ): GoalBlocker[] {
-  const index = buildIndex(goals);
   if (!index.byId.has(goalId)) return [];
   const result: GoalBlocker[] = [];
   const seen = new Set<string>();
   for (const via of [goalId, ...ancestorsOf(index, goalId)]) {
-    for (const edge of edges) {
-      if (edge.goalId !== via || !index.byId.has(edge.dependsOnGoalId)) continue;
+    for (const edge of edgesByGoal.get(via) ?? []) {
+      if (!index.byId.has(edge.dependsOnGoalId)) continue;
       for (const member of bundleMembersIn(index, edge.dependsOnGoalId)) {
         const target = index.byId.get(member) as DependencyGoal;
         if (releasesDependents(target.status) || seen.has(member)) continue;
@@ -292,6 +301,31 @@ export function goalBlockers(
     }
   }
   return result;
+}
+
+/**
+ * Pre-indexes goals and edges once so querying blockers across an entire tree
+ * is O(V + E) rather than rebuilding graph indices per goal.
+ */
+export function createGoalBlockerLookup(
+  goals: readonly DependencyGoal[],
+  edges: readonly GoalDependencyEdge[]
+): (goalId: string) => GoalBlocker[] {
+  const index = buildIndex(goals);
+  const edgesByGoal = buildEdgesByGoal(edges);
+  return (goalId: string) => goalBlockersFromIndex(index, edgesByGoal, goalId);
+}
+
+/**
+ * What keeps `goalId` from starting: every open goal it waits for, through its
+ * own edges or an ancestor's, with bundle targets expanded to all members.
+ */
+export function goalBlockers(
+  goals: readonly DependencyGoal[],
+  edges: readonly GoalDependencyEdge[],
+  goalId: string
+): GoalBlocker[] {
+  return goalBlockersFromIndex(buildIndex(goals), buildEdgesByGoal(edges), goalId);
 }
 
 export function isGoalBlocked(
@@ -326,6 +360,14 @@ export function bundleHold(
  * past the latest node they wait on. Nodes stuck in a loop (only possible with
  * corrupted data) all land in the level after the last one that resolved.
  */
+function allDependenciesPlaced(deps: Set<string> | undefined, level: Map<string, number>): boolean {
+  if (!deps) return true;
+  for (const dep of deps) {
+    if (!level.has(dep)) return false;
+  }
+  return true;
+}
+
 function waveLevels(
   keys: readonly string[],
   waitsOn: Map<string, Set<string>>
@@ -334,10 +376,11 @@ function waveLevels(
   let remaining = keys.slice();
   let wave = 0;
   while (remaining.length > 0) {
-    const ready = remaining.filter((k) => [...(waitsOn.get(k) ?? [])].every((d) => level.has(d)));
+    const ready = remaining.filter((k) => allDependenciesPlaced(waitsOn.get(k), level));
     const placed = ready.length > 0 ? ready : remaining;
+    const placedSet = new Set(placed);
     for (const k of placed) level.set(k, wave);
-    remaining = remaining.filter((k) => !placed.includes(k));
+    remaining = remaining.filter((k) => !placedSet.has(k));
     wave += 1;
   }
   return level;

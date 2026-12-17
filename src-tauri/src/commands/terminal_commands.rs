@@ -12,6 +12,70 @@ use tokio::sync::Mutex as AsyncMutex;
 /// A shell's output is emitted as `<prefix><id>`. Pinned by `backendNames.fixtures.json`.
 pub const TERMINAL_OUTPUT_EVENT_PREFIX: &str = "terminal-out-";
 
+pub(crate) fn pump_shell_reader<R: Read + Send + 'static>(
+    mut reader: R,
+    mut emit: impl FnMut(String),
+) {
+    use std::sync::mpsc::{self, RecvTimeoutError};
+
+    let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(64);
+    let reader_handle = std::thread::spawn(move || {
+        let mut buffer = [0u8; 16_384];
+        loop {
+            match reader.read(&mut buffer) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if tx.send(buffer[..n].to_vec()).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+
+    let mut decoder = utf8_stream::Utf8StreamDecoder::new();
+    let mut accumulated = String::new();
+    let batch_interval = std::time::Duration::from_millis(16);
+    let mut last_emit = std::time::Instant::now();
+
+    loop {
+        if accumulated.is_empty() {
+            match rx.recv() {
+                Ok(bytes) => {
+                    accumulated.push_str(&decoder.push(&bytes));
+                    last_emit = std::time::Instant::now();
+                    if accumulated.len() > 32_000 {
+                        emit(std::mem::take(&mut accumulated));
+                    }
+                }
+                Err(_) => break,
+            }
+        } else {
+            let remaining = batch_interval.saturating_sub(last_emit.elapsed());
+            match rx.recv_timeout(remaining) {
+                Ok(bytes) => {
+                    accumulated.push_str(&decoder.push(&bytes));
+                    if last_emit.elapsed() >= batch_interval || accumulated.len() > 32_000 {
+                        emit(std::mem::take(&mut accumulated));
+                        last_emit = std::time::Instant::now();
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    emit(std::mem::take(&mut accumulated));
+                    last_emit = std::time::Instant::now();
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        }
+    }
+
+    let _ = reader_handle.join();
+    accumulated.push_str(&decoder.finish());
+    if !accumulated.is_empty() {
+        emit(accumulated);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn shell_spawn(
@@ -59,10 +123,10 @@ pub async fn shell_spawn(
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
 
-    let _child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
+    let mut child = pair.slave.spawn_command(cmd).map_err(|e| e.to_string())?;
     drop(pair.slave);
 
-    let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
+    let reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
     let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
 
     let session = Arc::new(AsyncMutex::new(TerminalSession {
@@ -79,43 +143,15 @@ pub async fn shell_spawn(
 
     let app_stdout = app.clone();
     let id_stdout = id.clone();
+    let sessions_cleanup = Arc::clone(&state.sessions);
 
     std::thread::spawn(move || {
-        let mut buffer = [0u8; 16_384];
-        let mut decoder = utf8_stream::Utf8StreamDecoder::new();
-        let mut accumulated = String::new();
-        let mut last_emit = std::time::Instant::now();
-        let batch_interval = std::time::Duration::from_millis(16);
-
-        loop {
-            let n = match reader.read(&mut buffer) {
-                Ok(0) => break,
-                Ok(n) => n,
-                Err(_) => break,
-            };
-
-            // Decode only complete UTF-8 sequences; the decoder keeps trailing
-            // incomplete bytes for the next read.
-            accumulated.push_str(&decoder.push(&buffer[..n]));
-
-            // Emit batched output every ~16 ms or when the buffer is large enough
-            if last_emit.elapsed() >= batch_interval || accumulated.len() > 32_000 {
-                if !accumulated.is_empty() {
-                    let batch = std::mem::take(&mut accumulated);
-                    let _ = app_stdout
-                        .emit(&format!("{TERMINAL_OUTPUT_EVENT_PREFIX}{id_stdout}"), batch);
-                }
-                last_emit = std::time::Instant::now();
-            }
-        }
-
-        accumulated.push_str(&decoder.finish());
-        if !accumulated.is_empty() {
-            let _ = app_stdout.emit(
-                &format!("{TERMINAL_OUTPUT_EVENT_PREFIX}{id_stdout}"),
-                accumulated,
-            );
-        }
+        let event_name = format!("{TERMINAL_OUTPUT_EVENT_PREFIX}{id_stdout}");
+        pump_shell_reader(reader, |batch| {
+            let _ = app_stdout.emit(&event_name, batch);
+        });
+        let _ = child.wait();
+        sessions_cleanup.lock().unwrap().remove(&id_stdout);
     });
 
     Ok(())

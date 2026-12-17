@@ -46,6 +46,10 @@ fn event_names_match_the_frontend() {
         crate::commands::watcher_commands::FILE_EVENTS_EVENT
     );
     assert_eq!(
+        events["folderDatesReady"],
+        crate::commands::watcher_commands::FOLDER_DATES_READY_EVENT
+    );
+    assert_eq!(
         events["agentWaitingChanged"],
         crate::agent_waiting::CHANGED_EVENT
     );

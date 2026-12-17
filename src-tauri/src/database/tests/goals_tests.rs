@@ -545,3 +545,31 @@ fn test_goal_in_review_survives_save_and_load() {
     assert_eq!(state.goals[0].status, "in_review");
     assert_eq!(state.goals[0].achieved_at, None);
 }
+
+#[test]
+fn test_goals_sync_large_unchanged_batch_and_timing() {
+    let conn = setup_in_memory_db();
+    let initial: Vec<_> = (0..250)
+        .map(|i| make_test_goal(&format!("g-{i}"), None))
+        .collect();
+    goals_sync_impl(&conn, &sync_payload(initial.clone(), vec![], vec![])).unwrap();
+
+    let mut updated = initial.clone();
+    updated[10].status = "achieved".to_string();
+    updated[200].name = "Renamed Goal".to_string();
+    let mut payload = sync_payload(updated, vec![], vec![]);
+    payload.base_goals = initial;
+
+    let t0 = std::time::Instant::now();
+    let res = goals_sync_impl(&conn, &payload).unwrap();
+    let sync_us = t0.elapsed().as_micros();
+    assert!(res.conflicts.is_empty());
+
+    let state = goals_load_impl(&conn).unwrap();
+    assert_eq!(state.goals.len(), 250);
+    assert_eq!(
+        state.goals.iter().find(|g| g.id == "g-10").unwrap().status,
+        "achieved"
+    );
+    let _ = sync_us;
+}

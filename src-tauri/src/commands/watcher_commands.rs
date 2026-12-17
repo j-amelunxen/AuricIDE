@@ -1,4 +1,4 @@
-use super::fs_utils::{birth_time_of_file, should_filter_watcher_path, walk_files_with_birth_time};
+use super::fs_utils::{birth_time_of_file, should_filter_watcher_path, visit_file_birth_times};
 use crate::recent_creations::RecentCreations;
 use notify::{Config, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
@@ -11,6 +11,9 @@ use tauri::Emitter;
 
 /// Batches of file changes under a watched directory.
 pub const FILE_EVENTS_EVENT: &str = "file-events";
+
+/// The seeding walk finished and folder dates can be read from the cache.
+pub const FOLDER_DATES_READY_EVENT: &str = "folder-dates-ready";
 
 /// How long a burst of filesystem events is collected before it crosses to
 /// the webview as one message. The frontend debounces its tree refresh at
@@ -120,12 +123,13 @@ pub async fn watch_directory(
     let path_clone = path.clone();
     let (tx, rx) = mpsc::channel::<RawFileEvent>();
     let recent_for_events = recent.inner().clone();
+    let app_for_ready = app.clone();
     std::thread::spawn(move || run_batcher(rx, app, recent_for_events));
 
     // Opened before the watcher is armed, so no event can arrive while the root
-    // is unknown and be dropped. It closes when the seeding walk lands below;
-    // until then `newest_by_child` reports "unknown" and reads fall back to
-    // walking, which keeps the explorer correct the whole way — just not cheap.
+    // is unknown and be dropped. It closes when the seeding walk lands below.
+    // Until then `newest_by_child` reports "unknown" and a read leaves folder
+    // dates empty. It does not start a second walk.
     recent.begin_seeding(&path);
 
     let mut watcher = RecommendedWatcher::new(
@@ -156,9 +160,20 @@ pub async fn watch_directory(
 
     let recent_for_seed = recent.inner().clone();
     let root = path.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let files = walk_files_with_birth_time(Path::new(&root));
-        recent_for_seed.seed_root(&root, &files);
+    tauri::async_runtime::spawn(async move {
+        let root_done = root.clone();
+        let walked = tauri::async_runtime::spawn_blocking(move || {
+            let walk_root = root.clone();
+            recent_for_seed.seed_scanned(&root, |stamp| {
+                visit_file_birth_times(Path::new(&walk_root), |file, created| {
+                    stamp(file, created);
+                });
+            });
+        })
+        .await;
+        if walked.is_ok() {
+            let _ = app_for_ready.emit(FOLDER_DATES_READY_EVENT, root_done);
+        }
     });
 
     Ok(())

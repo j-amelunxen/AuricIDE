@@ -307,6 +307,7 @@ describe('useIDEHandlers', () => {
     mockSaveGoals.mockResolvedValue(undefined);
     mockListAllFiles.mockResolvedValue([]);
     mockState.rootPath = null;
+    mockRootPath = null;
     mockState.contextMenu = null;
     mockState.newItemModal = null;
     mockState.renameDialog = null;
@@ -621,50 +622,51 @@ describe('useIDEHandlers', () => {
     expect(mockState.setAllFiles).toHaveBeenLastCalledWith([visible.path]);
   });
 
-  it('lists root rows without a cold folder-date walk and enriches only live folders later', async () => {
+  it('lists root rows without a folder-date walk', async () => {
+    mockState.rootPath = '/p';
+    const docs = { name: 'docs', path: '/p/docs', isDirectory: true };
+    const cache = { name: 'cache', path: '/p/cache', isDirectory: true };
+    mockReadDirectory.mockResolvedValueOnce([docs, cache]);
+    const { result } = renderHook(() => useIDEHandlers(mockState));
+
+    await result.current.handleRefresh('/p', true);
+
+    expect(mockReadDirectory).toHaveBeenCalledTimes(1);
+    expect(mockReadDirectory).toHaveBeenCalledWith('/p', { cachedFolderDatesOnly: true });
+    expect(mockState.setFileTree).toHaveBeenCalledWith([
+      expect.objectContaining(docs),
+      expect.objectContaining(cache),
+    ]);
+  });
+
+  it('applies seeding dates from the cache onto folders still in the live root', async () => {
     mockState.rootPath = '/p';
     const docs = { name: 'docs', path: '/p/docs', isDirectory: true };
     const cache = { name: 'cache', path: '/p/cache', isDirectory: true };
     const gone = { name: 'gone', path: '/p/gone', isDirectory: true };
     const guide = { name: 'guide.md', path: '/p/docs/guide.md', isDirectory: false };
     const recent = 1_700_000_000_000;
-    let finishDates = () => {};
-    mockReadDirectory.mockResolvedValueOnce([docs, cache, gone]).mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finishDates = () =>
-            resolve([docs, cache, gone].map((node) => ({ ...node, newestFileCreatedAt: recent })));
-        })
-    );
+    const expanded = { ...docs, expanded: true, children: [guide] };
+    const alreadyDated = { ...cache, newestFileCreatedAt: recent + 1 };
+    mockFileTree = [expanded, alreadyDated];
+    mockRootPath = '/p';
+    mockReadDirectory
+      .mockResolvedValueOnce([guide])
+      .mockResolvedValueOnce(
+        [docs, cache, gone].map((node) => ({ ...node, newestFileCreatedAt: recent }))
+      );
     const { result } = renderHook(() => useIDEHandlers(mockState));
 
-    const refresh = result.current.handleRefresh('/p', true);
-    try {
-      await waitFor(() => expect(mockReadDirectory).toHaveBeenCalledTimes(2));
-      expect(mockReadDirectory).toHaveBeenNthCalledWith(1, '/p', { cachedFolderDatesOnly: true });
-      expect(mockReadDirectory).toHaveBeenNthCalledWith(2, '/p');
-      expect(mockState.setFileTree).toHaveBeenCalledWith([
-        expect.objectContaining(docs),
-        expect.objectContaining(cache),
-        expect.objectContaining(gone),
-      ]);
+    await result.current.handleFolderDatesReady('/p');
 
-      // Since the listing arrived, the user expanded docs, a watcher saw a
-      // newer file in cache, and gone was removed from the live tree.
-      const expanded = { ...docs, expanded: true, children: [guide] };
-      const alreadyDated = { ...cache, newestFileCreatedAt: recent + 1 };
-      mockFileTree = [expanded, alreadyDated];
-      finishDates();
-      await refresh;
-
-      const patched = vi.mocked(mockState.setFileTree).mock.lastCall?.[0];
-      expect(patched).toEqual([{ ...expanded, newestFileCreatedAt: recent }, alreadyDated]);
-      expect(patched?.[0].children).toBe(expanded.children);
-      expect(patched?.[1]).toBe(alreadyDated);
-    } finally {
-      finishDates();
-      await refresh;
-    }
+    expect(mockReadDirectory).toHaveBeenNthCalledWith(1, '/p/docs', {
+      cachedFolderDatesOnly: true,
+    });
+    expect(mockReadDirectory).toHaveBeenNthCalledWith(2, '/p', { cachedFolderDatesOnly: true });
+    const patched = vi.mocked(mockState.setFileTree).mock.lastCall?.[0];
+    expect(patched).toEqual([{ ...expanded, newestFileCreatedAt: recent }, alreadyDated]);
+    expect(patched?.[0].children).toBe(expanded.children);
+    expect(patched?.[1]).toBe(alreadyDated);
   });
 
   it('does not re-list all files when only refreshing a subdirectory', async () => {
@@ -678,6 +680,9 @@ describe('useIDEHandlers', () => {
 
     expect(mockListAllFiles).not.toHaveBeenCalled();
     expect(mockState.setAllFiles).not.toHaveBeenCalled();
+    expect(mockReadDirectory).toHaveBeenCalledWith(`${projectPath}/src`, {
+      cachedFolderDatesOnly: true,
+    });
   });
 
   describe('new diagram (excalidraw)', () => {
@@ -812,6 +817,16 @@ describe('useIDEHandlers', () => {
       await result.current.handleToggleDir('/p/docs');
 
       expect(mockState.selectFile).toHaveBeenCalledWith('/p/docs');
+    });
+
+    it('lists an expanded folder without walking its subtree for dates', async () => {
+      mockReadDirectory.mockResolvedValue([]);
+
+      const { result } = renderHook(() => useIDEHandlers(mockState));
+
+      await result.current.handleToggleDir('/p/docs');
+
+      expect(mockReadDirectory).toHaveBeenCalledWith('/p/docs', { cachedFolderDatesOnly: true });
     });
 
     it('targets the selected folder itself', async () => {
@@ -1162,7 +1177,9 @@ describe('useIDEHandlers', () => {
       await result.current.handleRefreshDirs(['/p/src/lib', '/p/vendor']);
 
       expect(mockReadDirectory).toHaveBeenCalledTimes(1);
-      expect(mockReadDirectory).toHaveBeenCalledWith('/p/src/lib');
+      expect(mockReadDirectory).toHaveBeenCalledWith('/p/src/lib', {
+        cachedFolderDatesOnly: true,
+      });
       expect(mockState.setFileTree).not.toHaveBeenCalled();
     });
 
@@ -1255,6 +1272,7 @@ describe('useIDEHandlers', () => {
       const { result } = renderHook(() => useIDEHandlers(mockState));
       await result.current.handleRefreshDirs(['/p']);
 
+      expect(mockReadDirectory).toHaveBeenCalledWith('/p', { cachedFolderDatesOnly: true });
       expect(mockState.setFileTree).toHaveBeenCalledWith([
         expect.objectContaining({ path: '/p/new.md', createdAt: 1_700_000_000_000 }),
       ]);

@@ -4,12 +4,12 @@ import { z } from 'zod';
 import {
   groupUsage,
   sumUsage,
-  usageForGoalSubtree,
   type TicketRef,
   type UsageTotals,
 } from '../../lib/pm/usage/aggregate';
 import type { AgentUsageRow } from '../../lib/pm/usage/types';
 import type { PmGoal } from '../../lib/goals/types';
+import { descendantIds } from './goalsDb';
 import { resolveGoalId, resolveTicketId } from './resolve';
 
 const DEFAULT_LIST_LIMIT = 50;
@@ -134,18 +134,34 @@ export function listAgentUsage(
   db: Database.Database,
   filters: ListAgentUsageFilters
 ): AgentUsageRow[] {
-  let rows = allUsage(db);
+  const conditions: string[] = [];
+  const params: unknown[] = [];
   if (filters.ticketId) {
     const ticketId = resolveTicketId(db, filters.ticketId);
-    rows = rows.filter((row) => row.ticketId === ticketId);
+    conditions.push('ticket_id = ?');
+    params.push(ticketId);
   }
   if (filters.goalId) {
     const goalId = resolveGoalId(db, filters.goalId);
-    rows = usageForGoalSubtree(rows, { id: goalId }, goalNodes(db), ticketRefs(db));
+    const goalIds = descendantIds(db, goalId);
+    const placeholders = goalIds.map(() => '?').join(', ');
+    conditions.push(
+      `(goal_id IN (${placeholders}) OR ticket_id IN (SELECT id FROM pm_tickets WHERE goal_id IN (${placeholders})))`
+    );
+    params.push(...goalIds, ...goalIds);
   }
-  const { since } = filters;
-  if (since) rows = rows.filter((row) => row.finishedAt >= since);
-  return rows.slice(0, filters.limit ?? DEFAULT_LIST_LIMIT);
+  if (filters.since) {
+    conditions.push('finished_at >= ?');
+    params.push(filters.since);
+  }
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  const limit = filters.limit ?? DEFAULT_LIST_LIMIT;
+  const rows = db
+    .prepare(
+      `SELECT * FROM pm_agent_usage ${where} ORDER BY finished_at DESC, started_at DESC LIMIT ?`
+    )
+    .all(...params, limit) as UsageDbRow[];
+  return rows.map(toUsageRow);
 }
 
 export interface UsageSummary {

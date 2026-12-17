@@ -215,6 +215,22 @@ describe('composeResult', () => {
       'line one\nline after\n'
     );
   });
+
+  it('handles >150k clean lines without stack overflow', () => {
+    const lines = Array.from({ length: 150_000 }, (_, i) => `line-${i}`);
+    const out = composeResult(
+      {
+        segments: [{ kind: 'clean', lines }],
+        eol: '\n',
+        endsWithNewline: true,
+        sideEndsWithNewline: {},
+        conflictCount: 0,
+      },
+      {}
+    );
+    expect(out?.startsWith('line-0\n')).toBe(true);
+    expect(out?.endsWith('line-149999\n')).toBe(true);
+  });
 });
 
 describe('hasConflictMarkers', () => {

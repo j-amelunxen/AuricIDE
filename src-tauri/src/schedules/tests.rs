@@ -1073,3 +1073,53 @@ fn a_stored_payload_that_does_not_parse_is_skipped_not_fired_empty() {
         .unwrap()
         .is_empty());
 }
+
+#[test]
+fn aged_hourly_schedule_past_20000_steps_still_fires() {
+    let mut schedule = every_14_days();
+    schedule.every_unit = Some("hour".into());
+    schedule.every_n = Some(1);
+    schedule.catch_up = "all".into();
+    let anchor = at("2024-01-01 00:00:00");
+    let now = anchor + chrono::Duration::hours(20_005);
+    schedule.anchor_at = Some(format_ts(anchor));
+    schedule.created_at = format_ts(anchor);
+    schedule.last_checked_at = Some(format_ts(now - chrono::Duration::hours(2)));
+
+    let t0 = std::time::Instant::now();
+    let result = due_occurrences(&schedule, now).expect("aged hourly due");
+    let elapsed_us = t0.elapsed().as_micros();
+    eprintln!("BENCH schedules/aged_hourly_20005h: {}us", elapsed_us);
+
+    assert_eq!(
+        result.total, 2,
+        "must still emit due occurrences past 20k steps"
+    );
+    assert_eq!(result.next_due, Some(now + chrono::Duration::hours(1)));
+}
+
+#[test]
+fn aged_daily_schedule_past_20000_days_preserves_wall_clock_across_dst() {
+    let mut schedule = every_14_days();
+    schedule.every_unit = Some("day".into());
+    schedule.every_n = Some(1);
+    schedule.catch_up = "all".into();
+    // 1970-01-01 08:00 UTC (09:00 CET) -> 2026-10-27 (> 20,750 days)
+    let anchor = at("1970-01-01 08:00:00");
+    let now = at("2026-10-27 12:00:00");
+    schedule.anchor_at = Some(format_ts(anchor));
+    schedule.created_at = format_ts(anchor);
+    schedule.last_checked_at = Some("2026-10-24 06:00:00".into());
+
+    let t0 = std::time::Instant::now();
+    let result = due_occurrences(&schedule, now).expect("aged daily due");
+    let elapsed_us = t0.elapsed().as_micros();
+    eprintln!("BENCH schedules/aged_daily_20753d: {}us", elapsed_us);
+
+    assert_eq!(result.total, 4);
+    let tz = Tz::from_str("Europe/Berlin").unwrap();
+    for occ in &result.occurrences {
+        assert_eq!(occ.with_timezone(&tz).format("%H:%M").to_string(), "09:00");
+    }
+    assert!(result.next_due.is_some());
+}

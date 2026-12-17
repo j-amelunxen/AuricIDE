@@ -154,10 +154,15 @@ interface CacheEntry {
   error: string | null;
 }
 
+const MAX_MERMAID_CACHE_ENTRIES = 64;
+
 class MermaidWidgetPlugin {
   private cache = new Map<string, CacheEntry>();
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private rendering = false;
+  private pendingRender = false;
+  private destroyed = false;
+  private hasDecorations = false;
 
   constructor(private view: EditorView) {
     this.scheduleRender();
@@ -170,27 +175,73 @@ class MermaidWidgetPlugin {
   }
 
   private scheduleRender() {
+    if (this.destroyed) return;
     if (this.debounceTimer !== null) {
       clearTimeout(this.debounceTimer);
     }
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = null;
-      this.renderBlocks();
+      void this.renderBlocks();
     }, DEBOUNCE_MS);
   }
 
+  private getCached(code: string): CacheEntry | undefined {
+    const entry = this.cache.get(code);
+    if (!entry) return undefined;
+    // Refresh LRU order
+    this.cache.delete(code);
+    this.cache.set(code, entry);
+    return entry;
+  }
+
+  private setCached(code: string, entry: CacheEntry): void {
+    if (this.cache.has(code)) {
+      this.cache.delete(code);
+    } else if (this.cache.size >= MAX_MERMAID_CACHE_ENTRIES) {
+      const oldestKey = this.cache.keys().next().value;
+      if (oldestKey !== undefined) this.cache.delete(oldestKey);
+    }
+    this.cache.set(code, entry);
+  }
+
+  private docHasMermaidFence(): boolean {
+    const cursor = this.view.state.doc.iterLines();
+    while (!cursor.next().done) {
+      if (cursor.value.includes('mermaid')) return true;
+    }
+    return false;
+  }
+
   private async renderBlocks() {
-    if (this.rendering) return;
+    if (this.destroyed) return;
+    if (this.rendering) {
+      this.pendingRender = true;
+      return;
+    }
     this.rendering = true;
 
     try {
-      const doc = this.view.state.doc.toString();
+      if (!this.docHasMermaidFence()) {
+        if (this.hasDecorations) {
+          this.hasDecorations = false;
+          this.view.dispatch({
+            effects: setMermaidDecorations.of(Decoration.none),
+          });
+        }
+        return;
+      }
+
+      const snapshotDoc = this.view.state.doc;
+      const doc = snapshotDoc.toString();
       const blocks = extractMermaidBlocks(doc);
 
       if (blocks.length === 0) {
-        this.view.dispatch({
-          effects: setMermaidDecorations.of(Decoration.none),
-        });
+        if (this.hasDecorations) {
+          this.hasDecorations = false;
+          this.view.dispatch({
+            effects: setMermaidDecorations.of(Decoration.none),
+          });
+        }
         return;
       }
 
@@ -204,22 +255,28 @@ class MermaidWidgetPlugin {
 
         // Every diagram type, flowcharts included, is drawn by mermaid itself so the
         // layout matches mermaid.live; the React Flow canvas is no longer routed here.
-        if (!this.cache.has(code)) {
+        let cached = this.getCached(code);
+        if (!cached) {
           needsUpdate = true;
           try {
             const mermaid = await getMermaid();
             mermaid.initialize(mermaidThemeConfig);
             const id = `cm-mermaid-${idCounter++}`;
             const result = await mermaid.render(id, code);
-            this.cache.set(code, { svg: result.svg, error: null });
+            cached = { svg: result.svg, error: null };
+            this.setCached(code, cached);
           } catch (err) {
             const message = err instanceof Error ? err.message : 'Failed to render diagram';
-            this.cache.set(code, { svg: null, error: message });
+            cached = { svg: null, error: message };
+            this.setCached(code, cached);
           }
+          if (this.destroyed) return;
         }
 
-        const cached = this.cache.get(code);
-        if (!cached) continue;
+        if (this.view.state.doc !== snapshotDoc) {
+          this.pendingRender = true;
+          return;
+        }
 
         const widget = Decoration.widget({
           widget: new MermaidWidget(cached.svg, cached.error),
@@ -229,23 +286,37 @@ class MermaidWidgetPlugin {
         ranges.push({ pos: block.to, widget });
       }
 
+      if (this.destroyed) return;
+      if (this.view.state.doc !== snapshotDoc) {
+        this.pendingRender = true;
+        return;
+      }
+
       ranges.sort((a, b) => a.pos - b.pos);
       const decos = Decoration.set(ranges.map((r) => r.widget.range(r.pos)));
 
       if (needsUpdate || ranges.length > 0) {
+        this.hasDecorations = ranges.length > 0;
         this.view.dispatch({
           effects: setMermaidDecorations.of(decos),
         });
       }
     } finally {
       this.rendering = false;
+      if (this.pendingRender && !this.destroyed) {
+        this.pendingRender = false;
+        this.scheduleRender();
+      }
     }
   }
 
   destroy() {
+    this.destroyed = true;
     if (this.debounceTimer !== null) {
       clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
     }
+    this.cache.clear();
   }
 }
 

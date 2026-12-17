@@ -22,32 +22,54 @@ import { aggregateNerTokens, type RawNerToken } from './nerAggregation';
 env.allowLocalModels = false;
 
 let nerPipeline: TokenClassificationPipeline | null = null;
+let nerPipelinePromise: Promise<TokenClassificationPipeline> | null = null;
 let classifyPipeline: ZeroShotClassificationPipeline | null = null;
+let classifyPipelinePromise: Promise<ZeroShotClassificationPipeline> | null = null;
 
 async function getNerPipeline(): Promise<TokenClassificationPipeline> {
-  if (!nerPipeline) {
-    const pipe = await pipeline('token-classification', 'Xenova/bert-base-NER', {
+  if (nerPipeline) return nerPipeline;
+  if (!nerPipelinePromise) {
+    nerPipelinePromise = pipeline('token-classification', 'Xenova/bert-base-NER', {
       dtype: 'q8',
       progress_callback: (data: Record<string, unknown>) => {
         self.postMessage({ status: 'progress', task: 'ner', data });
       },
-    });
-    nerPipeline = pipe as unknown as TokenClassificationPipeline;
+    })
+      .then((pipe) => {
+        nerPipeline = pipe as unknown as TokenClassificationPipeline;
+        return nerPipeline;
+      })
+      .catch((err) => {
+        nerPipelinePromise = null;
+        throw err;
+      });
   }
-  return nerPipeline;
+  return nerPipelinePromise;
 }
 
 async function getClassifyPipeline(): Promise<ZeroShotClassificationPipeline> {
-  if (!classifyPipeline) {
-    const pipe = await pipeline('zero-shot-classification', 'Xenova/mobilebert-uncased-mnli', {
-      dtype: 'q8',
-      progress_callback: (data: Record<string, unknown>) => {
-        self.postMessage({ status: 'progress', task: 'classify', data });
-      },
-    });
-    classifyPipeline = pipe as unknown as ZeroShotClassificationPipeline;
+  if (classifyPipeline) return classifyPipeline;
+  if (!classifyPipelinePromise) {
+    classifyPipelinePromise = pipeline(
+      'zero-shot-classification',
+      'Xenova/mobilebert-uncased-mnli',
+      {
+        dtype: 'q8',
+        progress_callback: (data: Record<string, unknown>) => {
+          self.postMessage({ status: 'progress', task: 'classify', data });
+        },
+      }
+    )
+      .then((pipe) => {
+        classifyPipeline = pipe as unknown as ZeroShotClassificationPipeline;
+        return classifyPipeline;
+      })
+      .catch((err) => {
+        classifyPipelinePromise = null;
+        throw err;
+      });
   }
-  return classifyPipeline;
+  return classifyPipelinePromise;
 }
 
 export interface WorkerRequest {

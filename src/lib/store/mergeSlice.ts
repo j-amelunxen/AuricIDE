@@ -1,3 +1,4 @@
+import { appendAll } from '@/lib/arrayUtils';
 import type { StoreState } from '@/lib/store/types';
 import type { StateCreator } from 'zustand';
 import {
@@ -171,11 +172,11 @@ function contextAround(state: MergeDocState, index: number): { before: string[];
   const after: string[] = [];
   let target: string[] = before;
   for (const seg of state.doc?.segments ?? []) {
-    if (seg.kind === 'clean') target.push(...seg.lines);
+    if (seg.kind === 'clean') appendAll(target, seg.lines);
     else if (seg.kind === 'conflict' && seg.index === index) target = after;
     else if (seg.kind === 'conflict') {
       const chosen = state.resolutions[seg.index];
-      target.push(...(chosen ? resolutionLines(seg, chosen) : seg.ours));
+      appendAll(target, chosen ? resolutionLines(seg, chosen) : seg.ours);
     }
   }
   return { before, after };

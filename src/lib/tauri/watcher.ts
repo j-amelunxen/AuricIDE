@@ -3,6 +3,9 @@ import { invoke } from './invoke';
 /** Batches of file changes under a watched directory. */
 export const FILE_EVENTS_EVENT = 'file-events';
 
+/** The seeding walk finished. Folder dates are in the cache. */
+export const FOLDER_DATES_READY_EVENT = 'folder-dates-ready';
+
 export interface FsChangeEvent {
   path: string;
   /**
@@ -25,7 +28,7 @@ export async function unwatchDirectory(path: string): Promise<void> {
   await invoke('unwatch_directory', { path });
 }
 
-export function onFsChange(callback: (event: FsChangeEvent) => void): () => void {
+function subscribe<T>(eventName: string, onPayload: (payload: T) => void): () => void {
   let disposed = false;
   let unlisten: (() => void) | null = null;
 
@@ -34,10 +37,8 @@ export function onFsChange(callback: (event: FsChangeEvent) => void): () => void
       const { listen } = await import('@tauri-apps/api/event');
       if (disposed) return;
 
-      // Rust collects a burst of changes into one batch rather than one IPC
-      // message per path; the callback still sees them one at a time.
-      const unsub = await listen<FsChangeEvent[]>(FILE_EVENTS_EVENT, (event) => {
-        for (const change of event.payload) callback(change);
+      const unsub = await listen<T>(eventName, (event) => {
+        onPayload(event.payload);
       });
 
       if (disposed) {
@@ -67,4 +68,16 @@ export function onFsChange(callback: (event: FsChangeEvent) => void): () => void
       unlisten = null;
     }
   };
+}
+
+export function onFsChange(callback: (event: FsChangeEvent) => void): () => void {
+  // Rust collects a burst of changes into one batch rather than one IPC
+  // message per path; the callback still sees them one at a time.
+  return subscribe<FsChangeEvent[]>(FILE_EVENTS_EVENT, (batch) => {
+    for (const change of batch) callback(change);
+  });
+}
+
+export function onFolderDatesReady(callback: (root: string) => void): () => void {
+  return subscribe<string>(FOLDER_DATES_READY_EVENT, callback);
 }

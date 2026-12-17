@@ -6,8 +6,8 @@ import {
   BackgroundVariant,
   Controls,
   type OnNodesChange,
-  applyNodeChanges,
 } from '@xyflow/react';
+import { applyNodePositionChanges } from '@/lib/canvas/nodeChanges';
 import '@xyflow/react/dist/style.css';
 import { ProcessNode } from './ProcessNode';
 import type { WorkflowEdge, WorkflowNode } from '@/lib/canvas/markdownParser';
@@ -54,21 +54,8 @@ export function CanvasView({ nodes, edges, onNodesChange, onNodeSelect }: Canvas
   const handleNodesChange: OnNodesChange = useCallback(
     (changes) => {
       if (!onNodesChange) return;
-
-      // Apply changes locally to find new positions
-      const updatedRfNodes = applyNodeChanges(changes, rfNodes);
-
-      // Map back to WorkflowNode structure
-      const updatedNodes: WorkflowNode[] = updatedRfNodes.map((rn) => {
-        const original = nodes.find((n) => n.id === rn.id)!;
-        return {
-          ...original,
-          position: rn.position,
-        };
-      });
-
-      // Only notify if there's an actual position change or similar
-      if (JSON.stringify(updatedNodes) !== JSON.stringify(nodes)) {
+      const updatedNodes = applyNodePositionChanges(changes, rfNodes, nodes);
+      if (updatedNodes) {
         onNodesChange(updatedNodes);
       }
     },

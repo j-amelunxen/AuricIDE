@@ -69,9 +69,7 @@ export const deepIntentField = StateField.define<DecorationSet>({
  * @param entities NER results from the worker
  * @param offset Character offset of the analyzed text within the document
  */
-export function buildNerDecorations(entities: NerEntity[], offset: number): DecorationSet {
-  const ranges: Range<Decoration>[] = [];
-
+function appendNerRanges(entities: NerEntity[], offset: number, ranges: Range<Decoration>[]): void {
   for (const entity of entities) {
     if (entity.score < MIN_NER_CONFIDENCE) continue;
 
@@ -91,7 +89,11 @@ export function buildNerDecorations(entities: NerEntity[], offset: number): Deco
       }).range(from, to)
     );
   }
+}
 
+export function buildNerDecorations(entities: NerEntity[], offset: number): DecorationSet {
+  const ranges: Range<Decoration>[] = [];
+  appendNerRanges(entities, offset, ranges);
   ranges.sort((a, b) => a.from - b.from);
   return Decoration.set(ranges, true);
 }
@@ -134,15 +136,32 @@ export function pickIntentParagraph(text: string): { text: string; offset: numbe
 
 // ── View Plugin: triggers async analysis ──
 
-function createDefaultClient(): DeepWorkerClient | null {
+let sharedClient: DeepWorkerClient | null = null;
+let sharedClientRefs = 0;
+
+function acquireSharedClient(): DeepWorkerClient | null {
+  if (sharedClient) {
+    sharedClientRefs += 1;
+    return sharedClient;
+  }
   try {
     const worker = new Worker(new URL('./deepAnalysisWorker.ts', import.meta.url), {
       type: 'module',
     });
-    return new DeepWorkerClient(worker);
+    sharedClient = new DeepWorkerClient(worker);
+    sharedClientRefs = 1;
+    return sharedClient;
   } catch {
     // Worker may fail to load in non-browser environments
     return null;
+  }
+}
+
+function releaseSharedClient(): void {
+  sharedClientRefs = Math.max(0, sharedClientRefs - 1);
+  if (sharedClientRefs === 0 && sharedClient) {
+    sharedClient.dispose();
+    sharedClient = null;
   }
 }
 
@@ -150,11 +169,18 @@ export class DeepAnalysisPlugin {
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private analyzing = false;
   private dirty = false;
+  private ownsSharedClient: boolean;
 
   constructor(
     private view: EditorView,
-    private client: DeepWorkerClient | null = createDefaultClient()
+    private client?: DeepWorkerClient | null
   ) {
+    if (client === undefined) {
+      this.client = acquireSharedClient();
+      this.ownsSharedClient = this.client !== null;
+    } else {
+      this.ownsSharedClient = false;
+    }
     // Preload the models while the user is still reading — the first analysis
     // should not also pay the download/compile cost (response, not latency).
     this.client?.warmup();
@@ -189,6 +215,8 @@ export class DeepAnalysisPlugin {
 
     try {
       const analyzedDoc = this.view.state.doc;
+      const allNerEntities: Array<{ entity: NerEntity; offset: number }> = [];
+      let intentDecoration: DecorationSet | null = null;
 
       for (const { from, to } of this.view.visibleRanges) {
         const text = analyzedDoc.sliceString(from, to);
@@ -199,28 +227,44 @@ export class DeepAnalysisPlugin {
           // The model may answer seconds later; offsets from an outdated
           // document must not be dispatched into the current one.
           if (this.view.state.doc !== analyzedDoc) return;
-          this.view.dispatch({
-            effects: setDeepNerDecorations.of(buildNerDecorations(entities, from)),
-          });
+          for (const entity of entities) {
+            allNerEntities.push({ entity, offset: from });
+          }
         } catch {
           // Model unavailable (offline, download failed) — stay quiet.
         }
 
-        // Intent classification on the first substantial prose paragraph
-        const paragraph = pickIntentParagraph(text);
-        if (paragraph) {
-          try {
-            const result = await this.client.runClassify(paragraph.text, INTENT_LABELS);
-            if (this.view.state.doc !== analyzedDoc) return;
-            // Line decorations must anchor exactly at a line start.
-            const lineFrom = analyzedDoc.lineAt(from + paragraph.offset).from;
-            this.view.dispatch({
-              effects: setDeepIntentDecorations.of(buildIntentDecorations(result, lineFrom)),
-            });
-          } catch {
-            // Model unavailable — stay quiet.
+        if (!intentDecoration) {
+          const paragraph = pickIntentParagraph(text);
+          if (paragraph) {
+            try {
+              const result = await this.client.runClassify(paragraph.text, INTENT_LABELS);
+              if (this.view.state.doc !== analyzedDoc) return;
+              const lineFrom = analyzedDoc.lineAt(from + paragraph.offset).from;
+              const decos = buildIntentDecorations(result, lineFrom);
+              if (decos.size > 0) intentDecoration = decos;
+            } catch {
+              // Model unavailable — stay quiet.
+            }
           }
         }
+      }
+
+      if (this.view.state.doc !== analyzedDoc) return;
+      if (allNerEntities.length > 0) {
+        const ranges: Range<Decoration>[] = [];
+        for (const { entity, offset } of allNerEntities) {
+          appendNerRanges([entity], offset, ranges);
+        }
+        ranges.sort((a, b) => a.from - b.from);
+        this.view.dispatch({
+          effects: setDeepNerDecorations.of(Decoration.set(ranges, true)),
+        });
+      }
+      if (intentDecoration) {
+        this.view.dispatch({
+          effects: setDeepIntentDecorations.of(intentDecoration),
+        });
       }
     } finally {
       this.analyzing = false;
@@ -235,7 +279,11 @@ export class DeepAnalysisPlugin {
     if (this.debounceTimer !== null) {
       clearTimeout(this.debounceTimer);
     }
-    this.client?.dispose();
+    if (this.ownsSharedClient) {
+      releaseSharedClient();
+    } else {
+      this.client?.dispose();
+    }
     this.client = null;
   }
 }

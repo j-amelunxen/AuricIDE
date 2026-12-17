@@ -34,6 +34,7 @@ impl HumanDrafts {
     /// Notes what the human just sent to `agent_id`'s console.
     pub fn observe(&self, agent_id: &str, data: &str, now: Instant) {
         let mut open = self.open.lock().unwrap_or_else(|p| p.into_inner());
+        open.retain(|_, touched| now.saturating_duration_since(*touched) < DRAFT_HOLD);
         let (closed, after) = match data.rfind(['\r', '\n', '\x03']) {
             Some(at) => (true, &data[at + 1..]),
             None => (false, data),
@@ -145,5 +146,20 @@ mod tests {
             fixtures["limits"]["pingbackDraftHoldMs"],
             DRAFT_HOLD.as_millis() as u64
         );
+    }
+
+    #[test]
+    fn expired_drafts_are_evicted_when_new_activity_is_observed() {
+        let drafts = HumanDrafts::default();
+        let t = Instant::now();
+        for i in 0..50 {
+            drafts.observe(&format!("old-{i}"), "hello", t);
+        }
+        let later = t + DRAFT_HOLD + Duration::from_secs(1);
+        drafts.observe("fresh", "hi", later);
+
+        let open = drafts.open.lock().unwrap();
+        assert_eq!(open.len(), 1);
+        assert!(open.contains_key("fresh"));
     }
 }

@@ -161,10 +161,12 @@ link and heading parsing live in `lib/markdown`, with `LinkIndexEntry` in
 and actions; parsing, graph and refactoring code import the contracts directly
 without loading store modules to describe their inputs.
 
-When a project opens, the Explorer publishes the immediate root entries using
-any available cached folder dates. Repository discovery and folder birth-time
-lookup enrich the loaded rows separately, so the first listing remains usable
-when the Git state and the recent-creation cache are cold.
+When a project opens, the Explorer publishes the immediate root entries from a
+shallow directory read. Folder dates come from the recent-creation cache when
+that root is already seeded, and stay empty until the watcher's single seeding
+walk finishes and emits `folder-dates-ready`. Repository discovery still
+enriches the loaded rows separately, so the first listing stays usable while
+Git state and folder dates are cold.
 
 ### 2.2 Rust backend
 

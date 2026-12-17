@@ -3,6 +3,7 @@ import fixtures from './goalDependencies.fixtures.json';
 import {
   bundleHold,
   bundleMembers,
+  createGoalBlockerLookup,
   goalBlockers,
   introducedDependencyErrors,
   isGoalBlocked,
@@ -118,5 +119,56 @@ describe('goal dependencies — what a write may be rejected for', () => {
       code: e.code,
     }));
     expect(errors).toEqual(c.errors);
+  });
+});
+
+describe('createGoalBlockerLookup and large DAG wave/cycle scaling', () => {
+  it('matches goalBlockers identically across all nodes including inherited ancestor edges', () => {
+    const goals: DependencyGoal[] = [
+      { id: 'r1', parentId: null, status: 'active', bundle: null },
+      { id: 'r2', parentId: null, status: 'achieved', bundle: null },
+      { id: 'c1', parentId: 'r1', status: 'active', bundle: 'alpha' },
+      { id: 'c2', parentId: 'r1', status: 'active', bundle: 'alpha' },
+      { id: 'c3', parentId: 'r1', status: 'active', bundle: null },
+      { id: 'g1', parentId: 'c3', status: 'active', bundle: null },
+      { id: 'blocker', parentId: null, status: 'active', bundle: null },
+    ];
+    const edges: GoalDependencyEdge[] = [
+      { goalId: 'r1', dependsOnGoalId: 'blocker' },
+      { goalId: 'c3', dependsOnGoalId: 'c1' },
+      { goalId: 'g1', dependsOnGoalId: 'r2' },
+    ];
+    const lookup = createGoalBlockerLookup(goals, edges);
+    for (const g of goals) {
+      expect(lookup(g.id)).toEqual(goalBlockers(goals, edges, g.id));
+    }
+    expect(lookup('missing')).toEqual([]);
+  });
+
+  it('computes topological siblingWaves across a deep chain and detects a long cycle cleanly', () => {
+    const goals: DependencyGoal[] = Array.from({ length: 80 }, (_, i) => ({
+      id: `g-${i}`,
+      parentId: null,
+      status: 'active' as const,
+      bundle: null,
+    }));
+    const edges: GoalDependencyEdge[] = [];
+    for (let i = 1; i < 80; i += 1) {
+      edges.push({ goalId: `g-${i}`, dependsOnGoalId: `g-${i - 1}` });
+    }
+    const waves = siblingWaves(goals, edges, null);
+    expect(waves).toHaveLength(80);
+    expect(waves[0]).toEqual(['g-0']);
+    expect(waves[79]).toEqual(['g-79']);
+
+    const errors = validateGoalDependencies(goals, [
+      ...edges,
+      { goalId: 'g-0', dependsOnGoalId: 'g-79' },
+    ]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0].code).toBe('cycle');
+    expect(errors[0].path?.[0]).toBe('g-0');
+    expect(errors[0].path?.[errors[0].path!.length - 1]).toBe('g-0');
+    expect(errors[0].path).toHaveLength(81);
   });
 });

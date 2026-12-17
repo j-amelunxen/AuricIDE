@@ -301,6 +301,35 @@ describe('withinWindow', () => {
   });
 });
 
+describe('groupUsage scale and completeness', () => {
+  it('groups hundreds of rows accurately across ticket, status, epic, and goal dimensions', () => {
+    const tickets = Array.from({ length: 120 }, (_, i) => ({
+      id: `t-${i}`,
+      name: `Ticket ${i}`,
+      epicId: `e-${i % 6}`,
+      status: (i % 2 === 0 ? 'done' : 'open') as 'done' | 'open',
+      goalId: i % 3 === 0 ? `g-${i % 5}` : null,
+    }));
+    const epics = Array.from({ length: 6 }, (_, i) => ({ id: `e-${i}`, name: `Epic ${i}` }));
+    const goals = Array.from({ length: 5 }, (_, i) => ({ id: `g-${i}`, name: `Goal ${i}` }));
+    const rows = Array.from({ length: 600 }, (_, i) =>
+      usageRow({
+        id: `u-${i}`,
+        ticketId: i % 10 === 0 ? null : `t-${i % 120}`,
+        goalId: null,
+        costUsd: 1,
+      })
+    );
+
+    const byEpic = groupUsage(rows, 'epic', { tickets, epics, goals });
+    expect(byEpic.reduce((acc, g) => acc + g.totals.runs, 0)).toBe(600);
+    expect(byEpic.find((g) => g.label === '—')?.totals.runs).toBe(60);
+
+    const byGoal = groupUsage(rows, 'goal', { tickets, epics, goals });
+    expect(byGoal.reduce((acc, g) => acc + g.totals.runs, 0)).toBe(600);
+  });
+});
+
 describe('estimateDeviation', () => {
   it('is null when no row has both a cli cost and an estimate', () => {
     expect(estimateDeviation([])).toBeNull();

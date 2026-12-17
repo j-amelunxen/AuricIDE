@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { markdownFoldExtension, getMarkdownFoldRange } from './markdownFoldExtension';
@@ -97,5 +97,24 @@ describe('getMarkdownFoldRange', () => {
     const range = getMarkdownFoldRange(state, line1.from, line1.to);
     expect(range).not.toBeNull();
     expect(range!.to).toBe(doc.length);
+  });
+
+  it('ignores headings inside fenced code blocks and does not flatten doc for non-heading lines', () => {
+    const doc = '# Outer\nPlain line\n```\n# Not a heading\n```\nAfter fence\n# Next';
+    const state = createState(doc);
+    const toStringSpy = vi.spyOn(state.doc, 'toString');
+
+    const plainLine = state.doc.line(2);
+    expect(getMarkdownFoldRange(state, plainLine.from, plainLine.to)).toBeNull();
+    expect(toStringSpy).not.toHaveBeenCalled();
+
+    const outer = state.doc.line(1);
+    expect(getMarkdownFoldRange(state, outer.from, outer.to)).toEqual({
+      from: outer.to,
+      to: doc.indexOf('# Next') - 1,
+    });
+    const fakeHeading = state.doc.line(4);
+    expect(getMarkdownFoldRange(state, fakeHeading.from, fakeHeading.to)).toBeNull();
+    toStringSpy.mockRestore();
   });
 });

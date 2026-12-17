@@ -1,3 +1,4 @@
+import { minMax } from '@/lib/arrayUtils';
 import {
   type HistoryEntry,
   type TicketInfo,
@@ -85,22 +86,31 @@ export function computeVelocity(
   periodDays = 7,
   now: number = Date.now()
 ): { periodStart: string; periodEnd: string; completed: number }[] {
+  if (!Number.isFinite(periodDays) || periodDays <= 0) return [];
   const timestamps = [...finalCompletions(history, tickets).values()].map((c) => c.at);
   if (timestamps.length === 0) return [];
 
   const periodMs = periodDays * DAY_MS;
-  const maxTime = Math.max(Math.max(...timestamps), now);
-  const results: { periodStart: string; periodEnd: string; completed: number }[] = [];
+  const [minTs, maxTs] = minMax(timestamps);
+  const firstPeriodStart = startOfUtcDay(minTs);
+  const maxTime = Math.max(maxTs, now);
+  const bucketCount = Math.floor((maxTime - firstPeriodStart) / periodMs) + 1;
+  const counts = new Int32Array(bucketCount);
 
-  let periodStart = startOfUtcDay(Math.min(...timestamps));
-  while (periodStart <= maxTime) {
+  for (let i = 0; i < timestamps.length; i++) {
+    const idx = Math.floor((timestamps[i] - firstPeriodStart) / periodMs);
+    if (idx >= 0 && idx < bucketCount) counts[idx]++;
+  }
+
+  const results: { periodStart: string; periodEnd: string; completed: number }[] = [];
+  for (let i = 0; i < bucketCount; i++) {
+    const periodStart = firstPeriodStart + i * periodMs;
     const periodEnd = periodStart + periodMs;
     results.push({
       periodStart: new Date(periodStart).toISOString(),
       periodEnd: new Date(periodEnd).toISOString(),
-      completed: timestamps.filter((t) => t >= periodStart && t < periodEnd).length,
+      completed: counts[i],
     });
-    periodStart = periodEnd;
   }
 
   return results;
@@ -120,13 +130,25 @@ export function computeEpicProjections(
   now?: number
 ): EpicProjection[] {
   const velocity = basis ?? computeVelocityBasis(history, tickets);
+  const ticketsByEpic = new Map<string, TicketInfo[]>();
+  for (const ticket of tickets) {
+    if (!ticket.epicId) continue;
+    let list = ticketsByEpic.get(ticket.epicId);
+    if (!list) {
+      list = [];
+      ticketsByEpic.set(ticket.epicId, list);
+    }
+    list.push(ticket);
+  }
 
   return epics.map((epic) => {
-    const epicTickets = tickets.filter((t) => t.epicId === epic.id);
-    const completedTickets = epicTickets.filter((t) => COMPLETED_STATUSES.has(t.status)).length;
-    const remainingTickets = epicTickets.filter(
-      (t) => !COMPLETED_STATUSES.has(t.status) && t.status !== DISCARDED_STATUS
-    ).length;
+    const epicTickets = ticketsByEpic.get(epic.id) ?? [];
+    let completedTickets = 0;
+    let remainingTickets = 0;
+    for (const t of epicTickets) {
+      if (COMPLETED_STATUSES.has(t.status)) completedTickets++;
+      else if (t.status !== DISCARDED_STATUS) remainingTickets++;
+    }
     const estimatedDaysRemaining = estimateDays(remainingTickets, velocity.ticketsPerDay);
 
     return {

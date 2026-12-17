@@ -1,9 +1,15 @@
-import winkNLP, { type ItemEntity } from 'wink-nlp';
+import winkNLP, { type ItemEntity, type WinkMethods } from 'wink-nlp';
 import model from 'wink-eng-lite-web-model';
 import { SpanCollector, type HighlightSpan } from '@/lib/nlp/spanCollector';
 
-const nlp = winkNLP(model);
-const its = nlp.its;
+let cachedNlp: WinkMethods | null = null;
+
+function getNlp(): WinkMethods {
+  if (!cachedNlp) {
+    cachedNlp = winkNLP(model);
+  }
+  return cachedNlp;
+}
 
 // Entity types worth a quiet hint: facts a reader scans a document for —
 // commitments (dates, times), amounts, and addresses.
@@ -25,6 +31,8 @@ const VALID_ENTITY_TYPES = new Set(['DATE', 'TIME', 'MONEY', 'PERCENT', 'URL', '
 export function analyzeWithWink(text: string): HighlightSpan[] {
   if (!text || !text.trim()) return [];
 
+  const nlp = getNlp();
+  const its = nlp.its;
   const doc = nlp.readDoc(text);
   const collector = new SpanCollector();
 

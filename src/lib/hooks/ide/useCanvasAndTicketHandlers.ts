@@ -1,7 +1,8 @@
 'use client';
 
 import { stripMarkdownExtension } from '@/lib/markdown/markdownPath';
-import { useCallback } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { isMindmapTabId, mindmapFilePath } from '@/lib/ide/mindmapTabId';
 import { useStore } from '@/lib/store';
 import { writeFile, readFile } from '@/lib/tauri/fs';
 import { serializeMindmap, type MindmapNode } from '@/lib/mindmap/mindmapParser';
@@ -13,32 +14,102 @@ import { persistInBackground } from '@/lib/store/persistFeedback';
 import type { FileTreeNode } from '@/lib/explorer/fileTree';
 import type { IDEState } from './liveIDEState';
 
+const DRAG_WRITE_DEBOUNCE_MS = 200;
+
+interface DebouncedWriter {
+  schedule: (path: string, buildContent: () => string) => void;
+  flushAll: () => void;
+}
+
+function createDebouncedWriter(): DebouncedWriter {
+  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  const pending = new Map<string, () => string>();
+  const inFlight = new Set<string>();
+
+  const flushPath = (path: string) => {
+    const timer = timers.get(path);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timers.delete(path);
+    }
+    if (inFlight.has(path)) return;
+    const buildContent = pending.get(path);
+    if (!buildContent) return;
+    pending.delete(path);
+    inFlight.add(path);
+    void Promise.resolve(writeFile(path, buildContent())).finally(() => {
+      inFlight.delete(path);
+      if (pending.has(path)) {
+        flushPath(path);
+      }
+    });
+  };
+
+  return {
+    schedule: (path, buildContent) => {
+      pending.set(path, buildContent);
+      const existing = timers.get(path);
+      if (existing !== undefined) clearTimeout(existing);
+      timers.set(
+        path,
+        setTimeout(() => {
+          timers.delete(path);
+          flushPath(path);
+        }, DRAG_WRITE_DEBOUNCE_MS)
+      );
+    },
+    flushAll: () => {
+      for (const path of [...timers.keys(), ...pending.keys()]) {
+        flushPath(path);
+      }
+    },
+  };
+}
+
+function resolveMindmapWritePath(tabId: string | null): string | null {
+  if (!tabId) return null;
+  return isMindmapTabId(tabId) ? mindmapFilePath(tabId) : tabId;
+}
+
 export function useCanvasAndTicketHandlers(
   state: IDEState,
   handleFileSelect: (path: string) => Promise<void>
 ) {
+  const stateRef = useRef(state);
+  useEffect(() => {
+    stateRef.current = state;
+  });
+
+  const writer = useMemo(() => createDebouncedWriter(), []);
+
+  useEffect(() => () => writer.flushAll(), [writer]);
+
   const handleCanvasNodesChange = useCallback(
     (nodes: WorkflowNode[]) => {
-      state.setCanvasData({ nodes, edges: state.canvasEdges });
-      if (state.activeTabId) {
-        const updated = serializeWorkflow({ nodes, edges: state.canvasEdges });
-        writeFile(state.activeTabId, updated);
+      const current = stateRef.current;
+      const edges = current.canvasEdges;
+      current.setCanvasData({ nodes, edges });
+      if (current.activeTabId) {
+        const targetPath = current.activeTabId;
+        writer.schedule(targetPath, () => serializeWorkflow({ nodes, edges }));
       }
     },
-    [state]
+    [writer]
   );
 
   const handleMindmapNodesChange = useCallback(
     (nodes: unknown[]) => {
-      if (state.mindmapData) {
-        const newData = { ...state.mindmapData, nodes: nodes as unknown as MindmapNode[] };
-        state.setMindmapData(newData);
-        if (state.activeTabId) {
-          writeFile(state.activeTabId, serializeMindmap(newData));
+      const current = stateRef.current;
+      if (current.mindmapData) {
+        const newData = { ...current.mindmapData, nodes: nodes as unknown as MindmapNode[] };
+        current.setMindmapData(newData);
+        const writePath = resolveMindmapWritePath(current.activeTabId);
+        if (writePath) {
+          writer.schedule(writePath, () => serializeMindmap(newData));
         }
       }
     },
-    [state]
+    [writer]
   );
 
   const handleMindmapNodeEdit = useCallback(
@@ -53,13 +124,16 @@ export function useCanvasAndTicketHandlers(
     [state, handleMindmapNodesChange]
   );
 
-  const handleOcNodesChange = useCallback((nodes: ObsidianNode[]) => {
-    const { ocEdges, activeTabId, setObsidianCanvasData } = useStore.getState();
-    setObsidianCanvasData({ nodes, edges: ocEdges });
-    if (activeTabId) {
-      writeFile(activeTabId, serializeObsidianCanvas({ nodes, edges: ocEdges }));
-    }
-  }, []);
+  const handleOcNodesChange = useCallback(
+    (nodes: ObsidianNode[]) => {
+      const { ocEdges, activeTabId, setObsidianCanvasData } = useStore.getState();
+      setObsidianCanvasData({ nodes, edges: ocEdges });
+      if (activeTabId) {
+        writer.schedule(activeTabId, () => serializeObsidianCanvas({ nodes, edges: ocEdges }));
+      }
+    },
+    [writer]
+  );
 
   const handleOcEdgesChange = useCallback((edges: ObsidianEdge[]) => {
     const { ocNodes, activeTabId, setObsidianCanvasData } = useStore.getState();
@@ -113,14 +187,19 @@ export function useCanvasAndTicketHandlers(
     []
   );
 
-  const handleOcResize = useCallback((id: string, width: number, height: number) => {
-    const { ocNodes, ocEdges, activeTabId, setObsidianCanvasData } = useStore.getState();
-    const updatedNodes = ocNodes.map((n) => (n.id === id ? { ...n, width, height } : n));
-    setObsidianCanvasData({ nodes: updatedNodes, edges: ocEdges });
-    if (activeTabId) {
-      writeFile(activeTabId, serializeObsidianCanvas({ nodes: updatedNodes, edges: ocEdges }));
-    }
-  }, []);
+  const handleOcResize = useCallback(
+    (id: string, width: number, height: number) => {
+      const { ocNodes, ocEdges, activeTabId, setObsidianCanvasData } = useStore.getState();
+      const updatedNodes = ocNodes.map((n) => (n.id === id ? { ...n, width, height } : n));
+      setObsidianCanvasData({ nodes: updatedNodes, edges: ocEdges });
+      if (activeTabId) {
+        writer.schedule(activeTabId, () =>
+          serializeObsidianCanvas({ nodes: updatedNodes, edges: ocEdges })
+        );
+      }
+    },
+    [writer]
+  );
 
   const handleOcNodeContextMenu = useCallback((event: React.MouseEvent, node: { id: string }) => {
     event.preventDefault();

@@ -118,4 +118,27 @@ describe('PDFViewer', () => {
     await user.keyboard('{ArrowRight}');
     expect(screen.getByText('1 / 3')).toBeDefined();
   });
+
+  it('ignores multi-page rendering cancellation errors and cancels on unmount', async () => {
+    const user = userEvent.setup();
+    const cancelSpy = vi.fn();
+    mockPage.render
+      .mockImplementationOnce(() => ({ promise: Promise.resolve(), cancel: cancelSpy }))
+      .mockImplementationOnce(() => ({
+        promise: Promise.reject(new Error('Rendering cancelled, page 2')),
+        cancel: cancelSpy,
+      }));
+
+    const { unmount } = render(<PDFViewer src={defaultSrc} fileName="test.pdf" />);
+    await waitFor(() => expect(screen.getByText('1 / 3')).toBeDefined());
+
+    await user.keyboard('{ArrowRight}');
+    await waitFor(() => expect(mockDoc.getPage).toHaveBeenCalledWith(2));
+    // Must not render an error banner for page 2 cancellation
+    expect(screen.queryByText(/Rendering cancelled, page 2/)).toBeNull();
+    expect(screen.getByText('2 / 3')).toBeDefined();
+
+    unmount();
+    expect(cancelSpy).toHaveBeenCalled();
+  });
 });

@@ -1,10 +1,10 @@
 use crate::commands::fs_commands::{
-    list_all_files_impl, move_path, read_directory_with_recent_dates,
+    copy_file, list_all_files_impl, move_path, read_directory_with_recent_dates,
 };
 use crate::commands::fs_utils::{
     birth_time_of_file, ensure_scratch_dir, is_atomic_write_temp, read_directory_dated_by,
-    read_directory_impl, should_filter_watcher_path, walk_files_with_birth_time,
-    write_file_base64_impl, write_file_impl, FileEntry,
+    read_directory_impl, should_filter_watcher_path, visit_file_birth_times,
+    walk_files_with_birth_time, write_file_base64_impl, write_file_impl, FileEntry,
 };
 use crate::recent_creations;
 use std::collections::HashMap;
@@ -29,25 +29,32 @@ fn the_initial_listing_never_walks_descendants_and_uses_any_ready_dates() {
     fs::write(&note, "new note").unwrap();
     let recent = recent_creations::RecentCreations::default();
 
-    let cached_only = || {
-        read_directory_with_recent_dates(root, &recent, true, |_| {
-            panic!("the first listing must not scan a cold tree")
-        })
-        .unwrap()
-    };
-    assert_eq!(folder_dates(&cached_only()), vec![("docs".into(), None)]);
-    let walked = read_directory_with_recent_dates(root, &recent, false, |_| {
-        HashMap::from([("docs".into(), 1_700_000_000_000)])
-    })
-    .unwrap();
-    let expected = vec![("docs".into(), Some(1_700_000_000_000))];
-    assert_eq!(folder_dates(&walked), expected);
+    let undated = read_directory_with_recent_dates(root, &recent).unwrap();
+    assert_eq!(folder_dates(&undated), vec![("docs".into(), None)]);
 
     recent.seed_root(
         root,
         &[(note.to_string_lossy().into_owned(), 1_700_000_000_000)],
     );
-    assert_eq!(folder_dates(&cached_only()), expected);
+    let dated = read_directory_with_recent_dates(root, &recent).unwrap();
+    assert_eq!(
+        folder_dates(&dated),
+        vec![("docs".into(), Some(1_700_000_000_000))]
+    );
+}
+
+#[test]
+fn a_listing_during_seeding_stays_shallow() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().to_str().unwrap();
+    let docs = dir.path().join("docs");
+    fs::create_dir(&docs).unwrap();
+    fs::write(docs.join("note.md"), "new note").unwrap();
+    let recent = recent_creations::RecentCreations::default();
+    recent.begin_seeding(root);
+
+    let listed = read_directory_with_recent_dates(root, &recent).unwrap();
+    assert_eq!(folder_dates(&listed), vec![("docs".into(), None)]);
 }
 
 #[test]
@@ -215,6 +222,25 @@ fn the_cache_dates_folders_exactly_as_the_walk_would() {
             .any(|(n, d)| n == "src" && d.is_some()),
         "the fixture must actually exercise a dated folder"
     );
+}
+
+#[test]
+fn a_streamed_seed_dates_folders_exactly_as_the_walk_would() {
+    let dir = TempDir::new().unwrap();
+    fs::create_dir_all(dir.path().join("src").join("lib")).unwrap();
+    fs::write(dir.path().join("src").join("lib").join("a.ts"), "x").unwrap();
+    fs::create_dir_all(dir.path().join("empty")).unwrap();
+    fs::write(dir.path().join("top.md"), "x").unwrap();
+
+    let root = dir.path().to_str().unwrap();
+    let cache = recent_creations::RecentCreations::default();
+    cache.seed_scanned(root, |stamp| {
+        visit_file_birth_times(dir.path(), stamp);
+    });
+
+    let walked = read_directory_impl(root).unwrap();
+    let cached = read_directory_with_recent_dates(root, &cache).unwrap();
+    assert_eq!(folder_dates(&walked), folder_dates(&cached));
 }
 
 #[test]
@@ -607,4 +633,22 @@ fn write_file_base64_impl_rejects_invalid_base64_and_leaves_the_old_file() {
     let err = write_file_base64_impl(path.to_str().unwrap(), "not base64 !!").unwrap_err();
     assert!(err.contains("base64"), "{err}");
     assert_eq!(fs::read_to_string(&path).unwrap(), "old");
+}
+
+#[test]
+fn copy_file_rejects_copying_directory_into_itself() {
+    let dir = TempDir::new().unwrap();
+    let src = dir.path().join("folder");
+    fs::create_dir(&src).unwrap();
+    let nested_dest = src.join("sub");
+
+    let res = copy_file(
+        src.to_string_lossy().to_string(),
+        nested_dest.to_string_lossy().to_string(),
+    );
+    assert!(res.is_err(), "copying a folder into itself must fail");
+    assert!(
+        !nested_dest.exists(),
+        "must reject before creating recursive subdirectories"
+    );
 }

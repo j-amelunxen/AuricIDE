@@ -1,3 +1,4 @@
+import { minMax } from '@/lib/arrayUtils';
 import {
   type HistoryEntry,
   type TicketInfo,
@@ -19,10 +20,11 @@ export function computeBurndown(
   const { trailingDays, forecastDays = 0, throughputPerDay = 0, now = Date.now() } = options;
 
   const stamps = history.map((e) => parseHistoryTime(e.changedAt));
-  const firstDay = startOfUtcDay(Math.min(...stamps));
+  const [minTs, maxTs] = minMax(stamps);
+  const firstDay = startOfUtcDay(minTs);
   // The line runs to today even when nothing has moved since: a burndown that
   // stops at the last event reads as if the project stopped there too.
-  const lastDay = Math.max(startOfUtcDay(Math.max(...stamps)), startOfUtcDay(now));
+  const lastDay = Math.max(startOfUtcDay(maxTs), startOfUtcDay(now));
 
   const liveIds = new Set(tickets.filter((t) => t.status !== DISCARDED_STATUS).map((t) => t.id));
 
@@ -43,10 +45,27 @@ export function computeBurndown(
     completionsPerDay.set(day, (completionsPerDay.get(day) ?? 0) + 1);
   }
 
-  const points: BurndownPoint[] = [];
+  // When trailingDays is set and the earliest event is far in the past, fold
+  // pre-window deltas directly so we don't iterate thousands of unused days.
+  let startMs = firstDay;
   let scope = scopeBeforeHistory;
   let completed = 0;
-  for (let ms = firstDay; ms <= lastDay; ms += DAY_MS) {
+  if (trailingDays !== undefined && trailingDays > 0) {
+    const windowStart = lastDay - (trailingDays - 1) * DAY_MS;
+    if (windowStart > firstDay) {
+      startMs = windowStart;
+      const windowStartDay = utcDay(windowStart);
+      for (const [day, count] of createdPerDay) {
+        if (day < windowStartDay) scope += count;
+      }
+      for (const [day, count] of completionsPerDay) {
+        if (day < windowStartDay) completed += count;
+      }
+    }
+  }
+
+  const points: BurndownPoint[] = [];
+  for (let ms = startMs; ms <= lastDay; ms += DAY_MS) {
     const date = utcDay(ms);
     scope += createdPerDay.get(date) ?? 0;
     completed += completionsPerDay.get(date) ?? 0;

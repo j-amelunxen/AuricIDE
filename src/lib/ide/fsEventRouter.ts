@@ -140,6 +140,12 @@ export function createFsEventRouter(options: FsEventRouterOptions): FsEventRoute
       clearTimeout(treeMaxWaitTimer);
       clearTimeout(dataTimer);
       clearTimeout(evidenceTimer);
+      treeTimer = undefined;
+      treeMaxWaitTimer = undefined;
+      dataTimer = undefined;
+      evidenceTimer = undefined;
+      dirtyDirs.clear();
+      summary = { structural: false, ignoreRulesChanged: false };
     },
   };
 }

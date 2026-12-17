@@ -58,27 +58,52 @@ pub(super) fn snapshot(roots: &HashMap<u32, (String, AgentRole)>) -> Option<Hash
         );
     }
     // Fetch arguments only inside the relevant trees, never system-wide argv.
-    let relevant = processes
-        .keys()
-        .copied()
-        .filter(|pid| {
-            let mut parent = *pid;
-            let mut seen = HashSet::new();
-            while seen.insert(parent) {
-                if started.elapsed() >= BUDGET {
-                    return false;
-                }
-                if roots.contains_key(&parent) {
-                    return !roots.contains_key(pid);
-                }
-                let Some(process) = processes.get(&parent) else {
-                    break;
-                };
-                parent = process.parent;
+    // Memoize ancestor resolution per PID to avoid O(P * depth) HashSet allocations.
+    let mut memo: HashMap<u32, bool> = HashMap::with_capacity(processes.len());
+    for &root_pid in roots.keys() {
+        memo.insert(root_pid, true);
+    }
+    let mut trail: Vec<u32> = Vec::new();
+    let mut on_trail: HashSet<u32> = HashSet::new();
+    let mut relevant = Vec::new();
+    for &pid in processes.keys() {
+        if roots.contains_key(&pid) {
+            continue;
+        }
+        if let Some(&cached) = memo.get(&pid) {
+            if cached {
+                relevant.push(pid);
             }
-            false
-        })
-        .collect::<Vec<_>>();
+            continue;
+        }
+        trail.clear();
+        on_trail.clear();
+        let mut cur = pid;
+        let mut is_desc = false;
+        loop {
+            if started.elapsed() >= BUDGET {
+                break;
+            }
+            if let Some(&cached) = memo.get(&cur) {
+                is_desc = cached;
+                break;
+            }
+            if !on_trail.insert(cur) {
+                break;
+            }
+            trail.push(cur);
+            let Some(process) = processes.get(&cur) else {
+                break;
+            };
+            cur = process.parent;
+        }
+        for walked in trail.drain(..) {
+            memo.insert(walked, is_desc);
+        }
+        if is_desc {
+            relevant.push(pid);
+        }
+    }
     for pid in relevant {
         if started.elapsed() >= BUDGET {
             return None;

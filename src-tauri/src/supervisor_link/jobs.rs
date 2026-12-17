@@ -260,6 +260,7 @@ impl Jobs {
         let mut state = self.lock();
         Self::push_event(&mut state, "job.started", json!({ "job": job }));
         state.jobs.push(job);
+        state.jobs = kept(&state.jobs, now);
         self.persist(&state, now);
     }
 
@@ -274,12 +275,17 @@ impl Jobs {
         let Some(job) = state.jobs.iter_mut().find(|job| job.job_id == job_id) else {
             return;
         };
+        let was_running = job.status == JobStatus::Running;
         let was_cancel_requested = job.cancel_requested;
         let event = change(job);
         let ended = job.status != JobStatus::Running;
+        let newly_ended = was_running && ended;
         let cancellation_started = !was_cancel_requested && job.cancel_requested;
         if let Some((name, data)) = event {
             Self::push_event(&mut state, name, data);
+        }
+        if newly_ended {
+            state.jobs = kept(&state.jobs, now);
         }
         if ended || cancellation_started {
             self.persist(&state, now);

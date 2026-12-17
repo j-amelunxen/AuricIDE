@@ -78,6 +78,20 @@ export const AgentXterm = forwardRef<AgentXtermHandle, AgentXtermProps>(function
   useEffect(() => {
     if (!containerRef.current) return;
     let disposed = false;
+    const cleanups: Array<() => void> = [];
+    let cleaned = false;
+    const runCleanups = () => {
+      if (cleaned) return;
+      cleaned = true;
+      for (let i = cleanups.length - 1; i >= 0; i--) {
+        try {
+          cleanups[i]();
+        } catch {
+          // Best-effort resource disposal
+        }
+      }
+      cleanups.length = 0;
+    };
 
     const setup = async () => {
       const { Terminal } = await import('@xterm/xterm');
@@ -94,6 +108,13 @@ export const AgentXterm = forwardRef<AgentXtermHandle, AgentXtermProps>(function
         scrollback: TERMINAL_SCROLLBACK,
         ...TERMINAL_INTERACTION_OPTIONS,
       });
+      cleanups.push(() => {
+        if (termRef.current === term) {
+          termRef.current = null;
+          focusRef.current = null;
+        }
+        term.dispose();
+      });
       term.attachCustomKeyEventHandler((event) => handleTerminalClipboardKey(event, term));
 
       const fitAddon = new FitAddon();
@@ -107,13 +128,17 @@ export const AgentXterm = forwardRef<AgentXtermHandle, AgentXtermProps>(function
         [APP_CONFIG_KEYS.agentTerminalFontSize],
         applyFontSize
       );
+      cleanups.push(unsubFontSize);
       // Fit BEFORE attaching, and only attach once the layout has settled
       // (fit again after a frame): TUI agents redraw via cursor-relative
       // escape sequences, so writing the screen at one width and reflowing
       // it afterwards leaves duplicated fragments on screen.
       safeFit(fitAddon);
       await new Promise((resolve) => setTimeout(resolve, 50));
-      if (disposed || !containerRef.current) return;
+      if (disposed || !containerRef.current) {
+        runCleanups();
+        return;
+      }
       safeFit(fitAddon);
       termRef.current = term;
       focusRef.current = () => term.focus();
@@ -147,10 +172,15 @@ export const AgentXterm = forwardRef<AgentXtermHandle, AgentXtermProps>(function
       };
       const host = containerRef.current;
       host.addEventListener('contextmenu', handleContextMenu);
+      cleanups.push(() => host.removeEventListener('contextmenu', handleContextMenu));
 
       // Sync PTY + mirror to the settled size BEFORE attaching, so the
       // screen snapshot is laid out for the width it is displayed at.
       const { writeToShell, resizeShell } = await import('@/lib/tauri/terminal');
+      if (disposed || !containerRef.current) {
+        runCleanups();
+        return;
+      }
       const sessionId = agentSessionId(agentId);
       // A refused resize leaves the old size; the next fit sends it again.
       resizeShell(sessionId, term.rows, term.cols).catch(() => {});
@@ -162,15 +192,18 @@ export const AgentXterm = forwardRef<AgentXtermHandle, AgentXtermProps>(function
       // which is not instant. Say so rather than showing a black rectangle —
       // but only once it is slow enough to notice, so the common case is quiet.
       const followRestore = (restored: Promise<void>) => {
-        const slowEnoughToMention = setTimeout(() => setIsRestoring(true), 150);
+        const slowEnoughToMention = setTimeout(() => {
+          if (!disposed) setIsRestoring(true);
+        }, 150);
         void restored.finally(() => {
           clearTimeout(slowEnoughToMention);
-          setIsRestoring(false);
+          if (!disposed) setIsRestoring(false);
         });
       };
 
       const stream = attachAgentStream(term, agentId);
       let detachStream = stream.detach;
+      cleanups.push(() => detachStream());
       followRestore(stream.restored);
 
       // Another view (the bottom terminal preview) may take the PTY geometry
@@ -179,6 +212,7 @@ export const AgentXterm = forwardRef<AgentXtermHandle, AgentXtermProps>(function
       // A seed is not about size: the mirror got its screen from another
       // window after this view attached, so it redraws at the same geometry.
       const unsubPtyResize = onAgentPtyResize(agentId, ({ rows, cols, seeded }) => {
+        if (disposed) return;
         if (!seeded && term.rows === rows && term.cols === cols) return;
         detachStream();
         term.resize(cols, rows);
@@ -187,6 +221,7 @@ export const AgentXterm = forwardRef<AgentXtermHandle, AgentXtermProps>(function
         detachStream = reattached.detach;
         followRestore(reattached.restored);
       });
+      cleanups.push(unsubPtyResize);
 
       // Forward keyboard input to the agent PTY
       const sendText = (data: string) => {
@@ -231,6 +266,7 @@ export const AgentXterm = forwardRef<AgentXtermHandle, AgentXtermProps>(function
         role === 'supervisor'
           ? attachSupervisorImagePaste(containerRef.current, agentId, sendText, attachmentCopied)
           : attachImagePaste(containerRef.current, sendText);
+      cleanups.push(detachImagePaste);
       // Dropping onto a terminal is asking to talk to it: focus follows the
       // inserted path, so the next keystroke — usually Enter — lands here.
       const detachFileDrop =
@@ -244,11 +280,11 @@ export const AgentXterm = forwardRef<AgentXtermHandle, AgentXtermProps>(function
               attachmentCopied
             )
           : attachFileDrop(containerRef.current, sendText, setIsDropTarget, () => term.focus());
+      cleanups.push(detachFileDrop);
 
       forwardResizeToPty(term, sessionId);
-      const stopFitting = containerRef.current
-        ? observeFit(containerRef.current, fitAddon)
-        : () => {};
+      const stopFitting = observeFit(containerRef.current, fitAddon);
+      cleanups.push(stopFitting);
 
       // Another view of this agent — the bottom panel, or the other window —
       // may have taken the PTY size while this one was not being looked at,
@@ -266,26 +302,14 @@ export const AgentXterm = forwardRef<AgentXtermHandle, AgentXtermProps>(function
       };
       window.addEventListener('focus', reclaimSize);
       host.addEventListener('focusin', reclaimSize);
+      cleanups.push(() => {
+        window.removeEventListener('focus', reclaimSize);
+        host.removeEventListener('focusin', reclaimSize);
+      });
 
       if (!disposed && autoFocusRef.current) term.focus();
 
-      return () => {
-        disposed = true;
-        unsubPtyResize();
-        detachStream();
-        detachImagePaste();
-        detachFileDrop();
-        stopFitting();
-        window.removeEventListener('focus', reclaimSize);
-        host.removeEventListener('focusin', reclaimSize);
-        host.removeEventListener('contextmenu', handleContextMenu);
-        unsubFontSize();
-        if (termRef.current === term) {
-          termRef.current = null;
-          focusRef.current = null;
-        }
-        term.dispose();
-      };
+      return runCleanups;
     };
 
     let sessionCleanup: (() => void) | undefined;
@@ -295,18 +319,21 @@ export const AgentXterm = forwardRef<AgentXtermHandle, AgentXtermProps>(function
       .then((c) => {
         if (!isMounted) {
           c?.();
+          runCleanups();
         } else {
           sessionCleanup = c;
         }
       })
       .catch(() => {
         // Setup failure (browser/test mode) must not surface as unhandled
+        runCleanups();
       });
 
     return () => {
       isMounted = false;
       disposed = true;
       sessionCleanup?.();
+      runCleanups();
     };
   }, [agentId]);
 

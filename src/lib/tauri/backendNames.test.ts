@@ -3,7 +3,7 @@ import names from './backendNames.fixtures.json';
 import { APP_CONFIG_KEYS } from '@/lib/config/appConfig';
 import { NOTIFICATIONS_CHANGED_EVENT } from './notifications';
 import { USAGE_LIMITS_CHANGED_EVENT } from './usageEvents';
-import { FILE_EVENTS_EVENT } from './watcher';
+import { FILE_EVENTS_EVENT, FOLDER_DATES_READY_EVENT } from './watcher';
 import { AGENT_WAITING_CHANGED_EVENT } from './agentWaiting';
 import { AGENT_USAGE_RECORDED_EVENT } from './agentUsage';
 import { VIDEO_IMPORT_SETUP_PROGRESS_EVENT } from './videoImport';
@@ -39,6 +39,7 @@ describe('names shared with the backend', () => {
       notificationsChanged: NOTIFICATIONS_CHANGED_EVENT,
       usageLimitsChanged: USAGE_LIMITS_CHANGED_EVENT,
       fileEvents: FILE_EVENTS_EVENT,
+      folderDatesReady: FOLDER_DATES_READY_EVENT,
       agentWaitingChanged: AGENT_WAITING_CHANGED_EVENT,
       agentUsageRecorded: AGENT_USAGE_RECORDED_EVENT,
       videoImportSetupProgress: VIDEO_IMPORT_SETUP_PROGRESS_EVENT,

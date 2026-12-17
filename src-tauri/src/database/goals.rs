@@ -77,13 +77,16 @@ fn current_row(
 /// value, written by someone else since `base` was read, nothing of the row is
 /// written and the clash is returned. Neither side may overwrite a status the
 /// other has not seen; the store keeps the edit and asks the person.
-fn update_changed<T: Serialize>(
+fn update_changed<T: Serialize + PartialEq>(
     conn: &Connection,
     table: &str,
     id: &str,
     row: &T,
     base: &T,
 ) -> Result<Option<GoalSyncConflict>, String> {
+    if row == base {
+        return Ok(None);
+    }
     let to_map = |v: &T| match serde_json::to_value(v) {
         Ok(Value::Object(map)) => Ok(map),
         Ok(_) => Err(format!("{table} row is not an object")),

@@ -48,6 +48,7 @@ impl DeliveryRouterState {
     pub fn skip_nonterminal(&self) -> Result<usize, String> {
         let conn = Connection::open(&self.db_path)
             .map_err(|error| format!("Failed to open delivery database: {error}"))?;
+        let _ = conn.busy_timeout(std::time::Duration::from_secs(5));
         conn.execute(
             &format!(
                 "UPDATE notification_delivery_outbox
@@ -104,6 +105,7 @@ pub async fn drain_ready(
 ) -> Result<usize, String> {
     let mut conn = Connection::open(db_path)
         .map_err(|error| format!("Failed to open notification delivery database: {error}"))?;
+    let _ = conn.busy_timeout(std::time::Duration::from_secs(5));
     purge_terminal(&conn, Utc::now())?;
     let worker_id = format!(
         "{}-{}",

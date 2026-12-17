@@ -11,7 +11,13 @@ vi.mock('@tauri-apps/api/event', () => ({
   listen: (...args: unknown[]) => mockListen(...args),
 }));
 
-import { watchDirectory, unwatchDirectory, onFsChange, type FsChangeEvent } from './watcher';
+import {
+  watchDirectory,
+  unwatchDirectory,
+  onFsChange,
+  onFolderDatesReady,
+  type FsChangeEvent,
+} from './watcher';
 
 describe('watcher IPC', () => {
   beforeEach(() => {
@@ -92,6 +98,25 @@ describe('watcher IPC', () => {
 
       unsubscribe();
       expect(mockUnlisten).toHaveBeenCalled();
+    });
+  });
+
+  describe('onFolderDatesReady', () => {
+    it('listens for the seeding walk to finish', async () => {
+      const callback = vi.fn();
+      mockListen.mockImplementation(
+        (_eventName: string, handler: (event: { payload: string }) => void) => {
+          handler({ payload: '/project' });
+          return Promise.resolve(vi.fn());
+        }
+      );
+
+      onFolderDatesReady(callback);
+
+      await vi.waitFor(() => {
+        expect(mockListen).toHaveBeenCalledWith('folder-dates-ready', expect.any(Function));
+      });
+      expect(callback).toHaveBeenCalledWith('/project');
     });
   });
 });

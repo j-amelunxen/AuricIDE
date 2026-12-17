@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useEffect, useCallback, useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from '@/lib/store';
@@ -8,9 +9,15 @@ import { useConfirm } from '@/lib/hooks/useConfirm';
 import { useOverlayLayer } from '@/lib/overlays/useOverlayLayer';
 import { EpicEditDialog } from './EpicEditDialog';
 import { TicketCreateModal } from './TicketCreateModal';
-import { DependencyTreeView } from './DependencyTreeView';
-import { MetricsView } from './MetricsView';
 import { CostsView } from './costsView/CostsView';
+
+const DependencyTreeView = dynamic(
+  () => import('./DependencyTreeView').then((m) => m.DependencyTreeView),
+  { ssr: false }
+);
+const MetricsView = dynamic(() => import('./MetricsView').then((m) => m.MetricsView), {
+  ssr: false,
+});
 import type { PmEpic, PmTicket, PmDependency, PmTestCase } from '@/lib/pm/types';
 import { isHiddenTicketStatus } from '@/lib/pm/enums';
 import { generateTicketPrompt } from '@/lib/pm/prompt';

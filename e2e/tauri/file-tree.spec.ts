@@ -275,8 +275,9 @@ async function finderDrop(paths: string[], ontoRelative: string) {
       );
       if (!row) throw new Error(`no row ${testId}`);
       const r = row.getBoundingClientRect();
-      const scale = window.devicePixelRatio || 1;
-      // Tauri reports physical pixels.
+      // macOS wry reports AppKit points. Windows ScreenToClient reports physical pixels.
+      const mac = /Mac/i.test(navigator.platform || '');
+      const scale = mac ? 1 : window.devicePixelRatio || 1;
       const position = { x: (r.left + 30) * scale, y: (r.top + r.height / 2) * scale };
       const tauri = (
         window as unknown as {

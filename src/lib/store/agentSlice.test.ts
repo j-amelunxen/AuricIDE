@@ -2789,4 +2789,26 @@ describe('agentSlice – timeline history', () => {
     expect(store.getState().agents.find((a) => a.id === 'agent-0')).toBeUndefined();
     expect(store.getState().agentTimelineHistory.map((a) => a.id)).toContain('agent-0');
   });
+
+  it('prunes agentSpawnConfigs and reviewedAgentIds when killing or stopping agents', async () => {
+    store.setState({
+      agents: [
+        row('a1', { status: 'running', finishedAt: undefined }),
+        row('a2', { status: 'running', finishedAt: undefined }),
+      ],
+      agentSpawnConfigs: {
+        a1: { name: 'A1', model: 'm', task: 't1' },
+        a2: { name: 'A2', model: 'm', task: 't2' },
+      },
+      reviewedAgentIds: ['a1', 'a2'],
+    });
+
+    await store.getState().killRunningAgent('a1');
+    expect(store.getState().agentSpawnConfigs.a1).toBeUndefined();
+    expect(store.getState().reviewedAgentIds).not.toContain('a1');
+
+    await store.getState().stopAgents(['a2']);
+    expect(store.getState().agentSpawnConfigs.a2).toBeUndefined();
+    expect(store.getState().reviewedAgentIds).not.toContain('a2');
+  });
 });

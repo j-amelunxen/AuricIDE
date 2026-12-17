@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach } from 'vitest';
+import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { graphTabId } from '@/lib/git/graphTabId';
 import { useStore } from './index';
 
@@ -56,8 +56,29 @@ describe('tabsSlice', () => {
   it('clears dirty flag', () => {
     useStore.getState().openTab({ id: '/a.md', path: '/a.md', name: 'a.md' });
     useStore.getState().markDirty('/a.md', true);
+    expect(useStore.getState().openTabs[0].isDirty).toBe(true);
     useStore.getState().markDirty('/a.md', false);
     expect(useStore.getState().openTabs[0].isDirty).toBe(false);
+  });
+
+  it('skips store write and subscriber broadcast when markDirty or setCursorPos is a no-op', () => {
+    useStore.getState().openTab({ id: '/a.md', path: '/a.md', name: 'a.md' });
+    useStore.getState().markDirty('/a.md', true);
+    useStore.getState().setCursorPos(4, 12);
+
+    const tabsBefore = useStore.getState().openTabs;
+    const cursorBefore = useStore.getState().cursorPos;
+    const listener = vi.fn();
+    const unsub = useStore.subscribe(listener);
+
+    useStore.getState().markDirty('/a.md', true);
+    useStore.getState().markDirty('/nonexistent.md', true);
+    useStore.getState().setCursorPos(4, 12);
+    unsub();
+
+    expect(useStore.getState().openTabs).toBe(tabsBefore);
+    expect(useStore.getState().cursorPos).toBe(cursorBefore);
+    expect(listener).not.toHaveBeenCalled();
   });
 
   it('closeOtherTabs keeps only the specified tab', () => {
@@ -310,5 +331,24 @@ describe('tabsSlice - diff payload cleanup on tab close', () => {
 
     expect(useStore.getState().diffByTabId['diff:unstaged:src/c.ts']).toBeUndefined();
     expect(useStore.getState().diffByTabId['diff:unstaged:src/a.ts']).toEqual(sample);
+  });
+
+  it('closeTab evicts cached blameByPath entries for the closed file', () => {
+    useStore.setState({
+      blameByPath: {
+        '/repo/src/a.ts': [
+          { oid: '1', author: 'A', date: 0, startLine: 1, lineCount: 1, summary: '' } as never,
+        ],
+        '/repo/src/b.ts': [
+          { oid: '2', author: 'B', date: 0, startLine: 1, lineCount: 1, summary: '' } as never,
+        ],
+      },
+    });
+    useStore.getState().openTab({ id: '/repo/src/a.ts', path: '/repo/src/a.ts', name: 'a.ts' });
+
+    useStore.getState().closeTab('/repo/src/a.ts');
+
+    expect(useStore.getState().blameByPath['/repo/src/a.ts']).toBeUndefined();
+    expect(useStore.getState().blameByPath['/repo/src/b.ts']).toBeDefined();
   });
 });

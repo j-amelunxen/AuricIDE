@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { ResizablePanel } from './ResizablePanel';
 
 describe('ResizablePanel', () => {
@@ -49,5 +49,23 @@ describe('ResizablePanel', () => {
     );
     const panel = screen.getByTestId('resizable-panel');
     expect(panel.style.width).toBe('0px');
+  });
+
+  it('removes active document drag listeners if unmounted mid-drag', () => {
+    const removeSpy = vi.spyOn(document, 'removeEventListener');
+    const { unmount } = render(
+      <ResizablePanel direction="horizontal" defaultSize={250} minSize={150}>
+        <div>Content</div>
+      </ResizablePanel>
+    );
+    fireEvent.mouseDown(screen.getByTestId('resize-handle'), { clientX: 250 });
+    removeSpy.mockClear();
+
+    unmount();
+
+    const removedTypes = removeSpy.mock.calls.map(([type]) => type);
+    expect(removedTypes).toContain('mousemove');
+    expect(removedTypes).toContain('mouseup');
+    removeSpy.mockRestore();
   });
 });

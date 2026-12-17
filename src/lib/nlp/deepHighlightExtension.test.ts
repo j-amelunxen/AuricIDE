@@ -4,6 +4,7 @@ import type { EditorView } from '@codemirror/view';
 import {
   deepNerField,
   deepIntentField,
+  setDeepNerDecorations,
   buildNerDecorations,
   buildIntentDecorations,
   pickIntentParagraph,
@@ -245,6 +246,35 @@ describe('deepHighlightExtension', () => {
       const plugin = makePlugin(makeView(), client);
       plugin.destroy();
       expect(client.disposed).toBe(true);
+    });
+
+    it('merges NER decorations across multiple visibleRanges instead of overwriting earlier ranges', async () => {
+      const doc = 'Angela Merkel visited Berlin.\nBarack Obama visited Paris.';
+      const view: FakeView = {
+        state: EditorState.create({ doc }),
+        visibleRanges: [
+          { from: 0, to: 29 },
+          { from: 30, to: doc.length },
+        ],
+        dispatch: vi.fn(),
+      };
+      const client = new FakeClient();
+      client.nerImpl = async (text) =>
+        text.includes('Angela')
+          ? [{ entity_group: 'PER', score: 0.99, word: 'Angela Merkel', start: 0, end: 13 }]
+          : [{ entity_group: 'PER', score: 0.99, word: 'Barack Obama', start: 0, end: 12 }];
+
+      makePlugin(view, client);
+      await vi.advanceTimersByTimeAsync(400);
+
+      const nerDispatches = view.dispatch.mock.calls.filter(([spec]) => {
+        const effects = Array.isArray(spec?.effects) ? spec.effects : [spec?.effects];
+        return effects.some((e: { is?: (t: unknown) => boolean }) =>
+          e?.is?.(setDeepNerDecorations)
+        );
+      });
+      expect(nerDispatches).toHaveLength(1);
+      expect(nerDispatches[0][0].effects.value.size).toBe(2);
     });
   });
 });

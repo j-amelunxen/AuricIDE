@@ -26,21 +26,27 @@ export function FindInFilesModal({ isOpen, onClose, rootPath, onNavigate }: Find
   const loading = query !== '' && query !== resultsQuery;
 
   useEffect(() => {
-    if (!query || !rootPath) return;
+    if (!isOpen || !query || !rootPath) return;
+    let cancelled = false;
     const timer = setTimeout(() => {
       searchInFiles(rootPath, query, caseSensitive)
         .then((matches) => {
+          if (cancelled) return;
           setResults(matches);
           setResultsQuery(query);
           setSelectedIndex(0);
         })
         .catch(() => {
+          if (cancelled) return;
           setResults([]);
           setResultsQuery(query);
         });
     }, SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [query, caseSensitive, rootPath]);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isOpen, query, caseSensitive, rootPath]);
 
   const groups = useMemo(() => {
     const byFile = new Map<string, SearchMatch[]>();

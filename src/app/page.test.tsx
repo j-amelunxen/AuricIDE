@@ -355,6 +355,7 @@ vi.mock('@/lib/tauri/watcher', () => ({
   watchDirectory: vi.fn(),
   unwatchDirectory: vi.fn(),
   onFsChange: vi.fn().mockReturnValue(vi.fn()),
+  onFolderDatesReady: vi.fn().mockReturnValue(vi.fn()),
 }));
 
 vi.mock('@/lib/tauri/database', () => ({

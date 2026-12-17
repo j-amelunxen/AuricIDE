@@ -1,7 +1,7 @@
 'use client';
 
-import dynamic from 'next/dynamic';
 import '@excalidraw/excalidraw/index.css';
+import dynamic from 'next/dynamic';
 
 // Runtime assets (fonts) are served from public/ so the packaged desktop app
 // renders snapshots fully offline — see scripts/copy-excalidraw-assets.mjs.
@@ -10,7 +10,7 @@ if (typeof window !== 'undefined') {
     '/excalidraw-assets/';
 }
 
-// The editor bundle is heavy — load it only when a diagram actually opens.
+// The editor bundle is heavy (~MBs) — load it only when a diagram actually opens.
 const Excalidraw = dynamic(() => import('@excalidraw/excalidraw').then((m) => m.Excalidraw), {
   ssr: false,
   loading: () => (

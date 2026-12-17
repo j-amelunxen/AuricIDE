@@ -184,37 +184,46 @@ and one switch per language (`auric.editor.format-*`). Rules worth keeping:
 The explorer marks a file created in the last five minutes, and marks any folder
 that holds one anywhere beneath it. Answering that from the filesystem means
 walking a folder's whole subtree on every directory read — on this repo that was
-thousands of `stat` calls per watcher event, on the main thread.
+thousands of `stat` calls per watcher event.
 
 `recent_creations.rs` maintains the answer instead of recomputing it. Opening a
-project seeds one map of "newest descendant-file birth time" per directory;
-after that every watcher event stamps the file's birth time onto each ancestor
-directory. A read costs one lookup per child.
+project starts one seeding walk. That walk stamps "newest descendant-file birth
+time" onto each directory and then drops the file path. After that, every
+watcher event stamps the file's birth time onto each ancestor. A read costs one
+lookup per child.
+
+A directory read never walks. `read_directory` ignores `cachedFolderDatesOnly`
+and, on a cache miss, returns the immediate entries with empty folder dates.
+The only full walk is the one `watch_directory` starts. While that pass is
+open, `newest_by_child` returns `None`. Callers show undated folders. They do
+not start another walk. When the pass closes, Rust emits `folder-dates-ready`
+and the explorer re-reads the loaded folders and the root from the cache.
 
 Three things hold this together, and breaking any of them makes a folder's date
 depend on who answered:
 
-- **Both walks prune identically.** `walk_files_with_birth_time` (seeding) and
-  `newest_file_created_at_by_child` (fallback) share `skip_recent_walk_dir` and
+- **The seed and the test walk prune identically.** `visit_file_birth_times`
+  (seeding) and `newest_file_created_at_by_child` (the walk `read_directory_impl`
+  still uses in tests) share `skip_recent_walk_dir` and
   `should_filter_watcher_path`. `the_cache_dates_folders_exactly_as_the_walk_would`
-  asserts the two produce the same listing.
-- **A root counts as seeded only once its contents are in.** `seed_root` marks
-  and fills in one step. Marking first would let a read land mid-walk and
-  conclude a folder holds nothing recent — wrong, and nothing would correct it.
-  Until seeding lands, `newest_by_child` returns `None` and the caller walks.
+  and `a_streamed_seed_dates_folders_exactly_as_the_walk_would` assert the cache
+  matches that walk. Production `read_directory` does not call the walk.
+- **A root counts as seeded only once its contents are in.** Marking it seeded
+  before the walk finished would let a read conclude a folder holds nothing
+  recent — wrong, and nothing would correct it. `None` during the pass means
+  unknown, not empty.
 - **The five-minute window is not in Rust.** The backend reports a timestamp;
   `src/lib/explorer/recentlyCreated.ts` owns what counts as recent. One
   definition, so the two sides cannot drift.
 
 The deliberate imprecision: a cached timestamp only moves forward. Delete the
 one young file in a folder and it keeps glowing for the rest of the window.
+A listing that does not know a date does not clear one the tree already shows.
 That is the price of not walking, and it was taken knowingly.
 
 `read_directory` is asynchronous and runs the filesystem work on a blocking
-worker. The first root listing passes `cachedFolderDatesOnly: true`. It reads
-the immediate entries and uses any ready folder dates from the cache. Git status,
-the workspace file index and the full dated listing run separately, so the user
-can already open files and expand folders. The late dated result updates only
-newer dates on folders still in the live root for that request. Expanded children
-and rows that arrived while the listing ran retain their state. The breadcrumbs
-`read-explorer-root` and `read-explorer-folder-dates` measure the two reads.
+worker. Opening, expanding and refreshing all use that shallow read. Git status
+and the workspace file index still run beside the first root listing, so the
+user can open files while dates are empty. `folder-dates-ready` then updates
+only newer dates. Expanded children stay. The breadcrumbs `read-explorer-root`
+and `read-explorer-folder-dates` measure the first listing and the cache reread.

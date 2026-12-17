@@ -43,6 +43,37 @@ describe('buildNodes', () => {
     expect(nodes[0]).toMatchObject({ modifiedAt: 2, gitStatus: 'modified' });
     expect(nodes[1]).toBe(existing[1]);
   });
+
+  it('keeps a folder date when a later listing does not know one', () => {
+    const existing: FileNode[] = [
+      {
+        name: 'src',
+        path: '/p/src',
+        isDirectory: true,
+        newestFileCreatedAt: 50,
+        modifiedAt: 1,
+        children: [],
+      },
+    ];
+    const { nodes, changed } = buildNodes([entry('/p/src', true)], existing, () => undefined);
+    expect(changed).toBe(false);
+    expect(nodes[0]).toBe(existing[0]);
+  });
+
+  it('moves a folder date forward when the listing has a newer one', () => {
+    const existing: FileNode[] = [
+      {
+        name: 'src',
+        path: '/p/src',
+        isDirectory: true,
+        newestFileCreatedAt: 50,
+        children: [],
+      },
+    ];
+    const listed = { ...entry('/p/src', true), newestFileCreatedAt: 80 };
+    const { nodes } = buildNodes([listed], existing, () => undefined);
+    expect(nodes[0].newestFileCreatedAt).toBe(80);
+  });
 });
 
 describe('restampGitStatus', () => {

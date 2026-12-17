@@ -20,9 +20,15 @@ interface RawFileEntry {
 
 export async function readDirectory(
   path: string,
-  options?: { cachedFolderDatesOnly: boolean }
+  options?: { cachedFolderDatesOnly?: boolean }
 ): Promise<FileEntry[]> {
-  const entries = await invoke<RawFileEntry[]>('read_directory', { path, ...options });
+  // Always ask for the cache. The backend ignores a walk request too, so a
+  // caller that forgets the flag cannot start a subtree walk.
+  const entries = await invoke<RawFileEntry[]>('read_directory', {
+    path,
+    ...options,
+    cachedFolderDatesOnly: true,
+  });
   return entries.map((e) => ({
     name: e.name,
     path: e.path,

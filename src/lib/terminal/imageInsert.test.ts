@@ -218,6 +218,13 @@ describe('supervisor path rewriting', () => {
   });
 });
 
+function setPlatform(platform: string) {
+  Object.defineProperty(window.navigator, 'platform', {
+    value: platform,
+    configurable: true,
+  });
+}
+
 describe('attachFileDrop', () => {
   let container: HTMLDivElement;
   let sendText: ReturnType<typeof vi.fn<(text: string) => void>>;
@@ -259,7 +266,8 @@ describe('attachFileDrop', () => {
     detach();
   });
 
-  it('scales physical drop positions by devicePixelRatio', async () => {
+  it('scales physical drop positions by devicePixelRatio on Windows', async () => {
+    setPlatform('Win32');
     vi.stubGlobal('devicePixelRatio', 2);
     const detach = attachFileDrop(container, sendText, onDragState);
     await vi.waitFor(() => expect(dragDropHandler).not.toBeNull());
@@ -269,6 +277,26 @@ describe('attachFileDrop', () => {
       payload: { type: 'drop', paths: ['/a.png'], position: { x: 100, y: 400 } },
     });
 
+    expect(sendText).toHaveBeenCalledWith('/a.png ');
+    vi.unstubAllGlobals();
+    detach();
+  });
+
+  it('does not scale AppKit points on macOS, so a drop to the right stays outside', async () => {
+    setPlatform('MacIntel');
+    vi.stubGlobal('devicePixelRatio', 2);
+    const detach = attachFileDrop(container, sendText, onDragState);
+    await vi.waitFor(() => expect(dragDropHandler).not.toBeNull());
+
+    // Rect is x 0..400. 500 is to the right of it. Dividing by 2 would land at 250, inside.
+    dragDropHandler!({
+      payload: { type: 'drop', paths: ['/a.png'], position: { x: 500, y: 200 } },
+    });
+    expect(sendText).not.toHaveBeenCalled();
+
+    dragDropHandler!({
+      payload: { type: 'drop', paths: ['/a.png'], position: { x: 50, y: 200 } },
+    });
     expect(sendText).toHaveBeenCalledWith('/a.png ');
     vi.unstubAllGlobals();
     detach();

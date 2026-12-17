@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useCallback, useMemo, useState, memo } from 'react';
 import { ActivityBar } from './components/ide/ActivityBar';
 import { Header } from './components/ide/Header';
@@ -11,8 +12,6 @@ import { BottomPanelTabs } from './components/ide/BottomPanelTabs';
 import { ProblemsPanel } from './components/problems/ProblemsPanel';
 import { isScratchPath } from '@/lib/scratch/naming';
 import { MissionControl } from './components/cockpit/MissionControl';
-import { ExcalidrawBrowser } from './components/excalidraw/ExcalidrawBrowser';
-import { OrchestrationModal } from './components/goals/OrchestrationModal';
 import { WorkView } from './components/work/WorkView';
 import { NewProjectModal, type NewProjectOptions } from './components/ide/NewProjectModal';
 import { selectBranchNameForPath } from '@/lib/store/gitSlice';
@@ -42,6 +41,25 @@ const MemoizedHeader = memo(Header);
 const MemoizedActivityBar = memo(ActivityBar);
 const MemoizedTabBar = memo(TabBar);
 const MemoizedMissionControl = memo(MissionControl);
+
+const DynamicExcalidrawBrowser = dynamic(
+  () => import('./components/excalidraw/ExcalidrawBrowser').then((m) => m.ExcalidrawBrowser),
+  { ssr: false }
+);
+const DynamicOrchestrationModal = dynamic(
+  () => import('./components/goals/OrchestrationModal').then((m) => m.OrchestrationModal),
+  { ssr: false }
+);
+
+function GatedExcalidrawBrowser(props: { onImported: () => void; onOpenSettings: () => void }) {
+  const open = useStore((s) => s.excalidrawBrowserOpen);
+  return open ? <DynamicExcalidrawBrowser {...props} /> : null;
+}
+
+function GatedOrchestrationModal() {
+  const open = useStore((s) => s.orchestrationOpen);
+  return open ? <DynamicOrchestrationModal /> : null;
+}
 
 /*
  * Render discipline for this page: every store write to a field `Home`
@@ -132,8 +150,8 @@ export default function Home() {
       <CanvasPageModals state={pageState} handlers={handlers} />
       <AttentionTitle />
       <BackgroundWatchers openProject={handlers.handleOpenRecent} />
-      <ExcalidrawBrowser onImported={refreshAfterImport} onOpenSettings={openSettingsModal} />
-      <OrchestrationModal />
+      <GatedExcalidrawBrowser onImported={refreshAfterImport} onOpenSettings={openSettingsModal} />
+      <GatedOrchestrationModal />
       <NewProjectModal
         isOpen={newProjectOpen}
         onCreate={handleCreateProject}

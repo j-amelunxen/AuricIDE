@@ -263,4 +263,24 @@ describe('createFsEventRouter with existence facts', () => {
       structural: true,
     });
   });
+
+  it('dispose resets maxWait timer and clears dirtyDirs across project switches', () => {
+    const onTreeChange = vi.fn();
+    const r = createFsEventRouter({
+      onTreeChange,
+      onProjectDataChange: vi.fn(),
+      treeDebounceMs: 300,
+      treeMaxWaitMs: 1000,
+    });
+    r.handle({ path: '/projA/a.ts', contentOnly: false });
+    r.dispose();
+
+    // Continuous burst in Project B should flush at 1000ms and never include /projA
+    for (let elapsed = 0; elapsed < 1000; elapsed += 200) {
+      r.handle({ path: `/projB/f${elapsed}.ts`, contentOnly: false });
+      vi.advanceTimersByTime(200);
+    }
+    expect(onTreeChange).toHaveBeenCalledTimes(1);
+    expect(onTreeChange.mock.calls[0][0]).toEqual(['/projB']);
+  });
 });

@@ -1,3 +1,5 @@
+import { detachString } from '@/lib/detachString';
+
 /**
  * Upper bound on the unterminated-partial-line buffer. Ordinary output
  * completes a line within a chunk or two, but a stream that never emits a
@@ -36,7 +38,7 @@ export function createLineBuffer(maxPartialBytes = MAX_PARTIAL_LINE_BYTES): Line
       // possibly a complete line whose terminator just hasn't arrived yet.
       buffer = lines.pop() ?? '';
       if (buffer.length > maxPartialBytes) {
-        buffer = buffer.slice(-maxPartialBytes);
+        buffer = detachString(buffer.slice(-maxPartialBytes));
       }
       return lines;
     },

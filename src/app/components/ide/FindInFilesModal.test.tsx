@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { FindInFilesModal } from './FindInFilesModal';
@@ -124,5 +124,52 @@ describe('FindInFilesModal', () => {
     await user.type(screen.getByPlaceholderText(/find in files/i), 'nothing-matches-this');
 
     expect(await screen.findByText(/no matches for/i)).toBeInTheDocument();
+  });
+
+  it('ignores stale out-of-order search responses', async () => {
+    const user = userEvent.setup();
+    let resolveSlow!: (
+      matches: { path: string; line: number; column: number; lineText: string }[]
+    ) => void;
+    const slowPromise = new Promise<
+      { path: string; line: number; column: number; lineText: string }[]
+    >((resolve) => {
+      resolveSlow = resolve;
+    });
+    mockSearchInFiles
+      .mockReturnValueOnce(slowPromise)
+      .mockResolvedValueOnce([
+        { path: '/project/new.md', line: 2, column: 1, lineText: 'fresh match' },
+      ]);
+
+    render(<FindInFilesModal {...defaultProps} />);
+    const input = screen.getByPlaceholderText(/find in files/i);
+
+    await user.type(input, 'a');
+    await waitFor(() => expect(mockSearchInFiles).toHaveBeenCalledTimes(1));
+
+    await user.type(input, 'b');
+    expect(await screen.findByText('fresh match')).toBeInTheDocument();
+
+    // Now the stale first request resolves — must NOT overwrite fresh results
+    await act(async () => {
+      resolveSlow([{ path: '/project/old.md', line: 1, column: 1, lineText: 'stale match' }]);
+      await Promise.resolve();
+    });
+    expect(screen.getByText('fresh match')).toBeInTheDocument();
+    expect(screen.queryByText('stale match')).toBeNull();
+  });
+
+  it('does not search in background when closed and rootPath changes', async () => {
+    const user = userEvent.setup();
+    mockSearchInFiles.mockResolvedValue([]);
+    const { rerender } = render(<FindInFilesModal {...defaultProps} />);
+    await user.type(screen.getByPlaceholderText(/find in files/i), 'needle');
+    await waitFor(() => expect(mockSearchInFiles).toHaveBeenCalledTimes(1));
+
+    mockSearchInFiles.mockClear();
+    rerender(<FindInFilesModal {...defaultProps} isOpen={false} rootPath="/other-project" />);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(mockSearchInFiles).not.toHaveBeenCalled();
   });
 });

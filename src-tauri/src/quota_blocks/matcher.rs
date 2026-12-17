@@ -215,29 +215,27 @@ const QUOTA_RULES: &[QuotaPatternRule] = &[
 /// Scans cleaned console text (a headless answer is printed there too) for quota
 /// exhaustion, rate limits, or a model fallback. The first matching line decides.
 pub fn detect_in_text(ctx: &DetectionContext<'_>, text: &str) -> Option<QuotaBlock> {
+    let provider = normalize_provider_id(ctx.provider);
     for raw_line in text.lines() {
         let line = raw_line.trim();
         if line.is_empty() {
             continue;
         }
-        if let Some(block) = detect_quota_line(ctx, line) {
+        if let Some(block) = detect_quota_line(ctx, &provider, line) {
             return Some(block);
         }
-        if let Some(block) = detect_silent_fallback_line(ctx, line) {
+        if let Some(block) = detect_silent_fallback_line(ctx, &provider, line) {
             return Some(block);
         }
     }
     None
 }
 
-fn detect_quota_line(ctx: &DetectionContext<'_>, line: &str) -> Option<QuotaBlock> {
-    let provider = normalize_provider_id(ctx.provider);
+fn detect_quota_line(ctx: &DetectionContext<'_>, provider: &str, line: &str) -> Option<QuotaBlock> {
     let lower = line.to_ascii_lowercase();
 
     let rule = QUOTA_RULES.iter().find(|r| {
-        let provider_ok = r
-            .providers
-            .map_or(true, |list| list.contains(&provider.as_str()));
+        let provider_ok = r.providers.map_or(true, |list| list.contains(&provider));
         provider_ok && lower.contains(r.needle)
     })?;
 
@@ -251,8 +249,8 @@ fn detect_quota_line(ctx: &DetectionContext<'_>, line: &str) -> Option<QuotaBloc
     let scope = match (rule.target, target_model) {
         (RuleScopeTarget::Provider, _) if explicit_model.is_none() => QuotaBlockScope::Provider,
         (_, Some(model)) => {
-            if super::is_multi_family_provider(&provider, &catalog_ids) {
-                scope_for_model(&provider, model, &catalog_ids)
+            if super::is_multi_family_provider(provider, &catalog_ids) {
+                scope_for_model(provider, model, &catalog_ids)
             } else if explicit_model.is_some() {
                 QuotaBlockScope::Model {
                     model: model.to_string(),
@@ -266,7 +264,7 @@ fn detect_quota_line(ctx: &DetectionContext<'_>, line: &str) -> Option<QuotaBloc
 
     Some(build_block(
         ctx,
-        &provider,
+        provider,
         scope,
         rule.reason,
         sanitize_excerpt(line),
@@ -306,18 +304,47 @@ fn matches_catalog_entry(candidate: &str, entry: &CatalogModelRef) -> bool {
         && (norm == normalize_model_token(&entry.id) || norm == normalize_model_token(&entry.label))
 }
 
-fn detect_silent_fallback_line(ctx: &DetectionContext<'_>, line: &str) -> Option<QuotaBlock> {
+fn contains_ascii_ci(haystack: &str, needle_lower: &[u8]) -> bool {
+    haystack
+        .as_bytes()
+        .windows(needle_lower.len())
+        .any(|w| w.eq_ignore_ascii_case(needle_lower))
+}
+
+fn looks_like_status_banner(line: &str) -> bool {
+    line.contains('│')
+        || line.contains('╭')
+        || line.contains('╰')
+        || line.contains('●')
+        || contains_ascii_ci(line, b"model:")
+        || line
+            .as_bytes()
+            .get(..6)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"using "))
+}
+
+fn detect_silent_fallback_line(
+    ctx: &DetectionContext<'_>,
+    provider: &str,
+    line: &str,
+) -> Option<QuotaBlock> {
     let spawned = ctx
         .spawned_model
         .map(str::trim)
         .filter(|m| !m.is_empty() && !m.eq_ignore_ascii_case("auto"))?;
+
+    let switched_opt = extract_switched_model_target(line);
+    let banner = switched_opt.is_none() && looks_like_status_banner(line);
+    if switched_opt.is_none() && !banner {
+        return None;
+    }
 
     let spawned_entry = ctx
         .catalog
         .iter()
         .find(|c| matches_catalog_entry(spawned, c));
 
-    let switched_to = extract_switched_model_target(line)
+    let switched_to = switched_opt
         .or_else(|| extract_tui_model_banner_target(line, ctx.catalog, spawned, spawned_entry))?;
 
     // If the switched target matches the spawned model ID or its human label, it is not a fallback.
@@ -339,14 +366,13 @@ fn detect_silent_fallback_line(ctx: &DetectionContext<'_>, line: &str) -> Option
     let display_target = matched_other
         .map(|c| c.label.as_str())
         .unwrap_or(switched_to.as_str());
-    let provider = normalize_provider_id(ctx.provider);
     let catalog_ids: Vec<String> = ctx.catalog.iter().map(|c| c.id.clone()).collect();
-    let scope = scope_for_model(&provider, spawned, &catalog_ids);
+    let scope = scope_for_model(provider, spawned, &catalog_ids);
     let detail = format!("Fell back from {spawned} to {display_target}");
 
     Some(build_block(
         ctx,
-        &provider,
+        provider,
         scope,
         QuotaBlockReason::SilentModelFallback,
         detail,
@@ -375,7 +401,7 @@ fn extract_tui_model_banner_target(
     spawned: &str,
     spawned_entry: Option<&CatalogModelRef>,
 ) -> Option<String> {
-    if catalog.is_empty() {
+    if catalog.is_empty() || !looks_like_status_banner(line) {
         return None;
     }
     let norm_line = normalize_model_token(line);
@@ -387,15 +413,6 @@ fn extract_tui_model_banner_target(
         if norm_line.contains(&normalize_model_token(&entry.label)) {
             return None;
         }
-    }
-    let looks_like_status_banner = line.contains('│')
-        || line.contains('╭')
-        || line.contains('╰')
-        || line.contains('●')
-        || line.to_ascii_lowercase().contains("model:")
-        || line.to_ascii_lowercase().starts_with("using ");
-    if !looks_like_status_banner {
-        return None;
     }
     for entry in catalog {
         let label_norm = normalize_model_token(&entry.label);

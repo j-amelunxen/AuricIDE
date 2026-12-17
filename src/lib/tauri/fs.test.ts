@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { invoke } from '@tauri-apps/api/core';
 import { readDirectory, readFile, writeFile } from './fs';
 
 vi.mock('@tauri-apps/api/core', () => ({
@@ -43,6 +44,10 @@ describe('IPC fs', () => {
     expect(entries[0].createdAt).toBeUndefined();
     expect(entries[1].createdAt).toBe(1_700_000_000_000);
     expect(entries[2].newestFileCreatedAt).toBe(1_700_000_000_100);
+    expect(invoke).toHaveBeenCalledWith('read_directory', {
+      path: '/project',
+      cachedFolderDatesOnly: true,
+    });
   });
 
   it('readFile returns file content', async () => {

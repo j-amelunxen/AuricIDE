@@ -55,8 +55,21 @@ export function useReviewAutoRefresh(tabId: string, repoPath: string | null): vo
     const onVisible = () => {
       if (document.visibilityState === 'visible') refresh();
     };
+    let prevRepoStates = useStore.getState().repoStates;
+    let prevWorktrees = useStore.getState().agentWorktrees;
+    let prevAgents = useStore.getState().agents;
     let last = signature(useStore.getState(), repoPath);
     const unsubscribe = useStore.subscribe((state) => {
+      if (
+        state.repoStates === prevRepoStates &&
+        state.agentWorktrees === prevWorktrees &&
+        state.agents === prevAgents
+      ) {
+        return;
+      }
+      prevRepoStates = state.repoStates;
+      prevWorktrees = state.agentWorktrees;
+      prevAgents = state.agents;
       const next = signature(state, repoPath);
       if (!differs(next, last)) return;
       last = next;

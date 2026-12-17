@@ -18,6 +18,7 @@ export function FileSearch({ files, isOpen, onClose, onSelect, rootPath }: FileS
   const [selectedIndex, setSelectedIndex] = useState(0);
 
   const results = useMemo(() => {
+    if (!isOpen) return [];
     if (!query) {
       return files.slice(0, 10).map((f) => ({ path: f, highlight: null }));
     }
@@ -59,7 +60,7 @@ export function FileSearch({ files, isOpen, onClose, onSelect, rootPath }: FileS
         highlight: highlighted,
       };
     });
-  }, [query, files]);
+  }, [isOpen, query, files]);
 
   if (!isOpen) return null;
 

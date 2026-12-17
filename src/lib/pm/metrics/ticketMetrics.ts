@@ -1,3 +1,4 @@
+import { minMax } from '@/lib/arrayUtils';
 import {
   type HistoryEntry,
   type TicketInfo,
@@ -95,7 +96,7 @@ export function computeStatusDurations(
       totalMs: durations.reduce((sum, d) => sum + d, 0),
       averageMs: mean(durations) ?? 0,
       medianMs: median(durations),
-      longestMs: Math.max(...durations),
+      longestMs: minMax(durations)[1],
     }))
     .sort((a, b) => {
       const ai = STATUS_ORDER.indexOf(a.status);

@@ -1,3 +1,4 @@
+import { appendAll } from '@/lib/arrayUtils';
 import type { StoreGet } from '@/lib/store/types';
 import { appendCapped, appendCappedLog } from '../../agents/appendCapped';
 import { deriveAgentActivity } from '@/lib/agents/activity';
@@ -63,6 +64,7 @@ export function handleAppendAgentLogBatch(
   const now = Date.now();
   const agentLogs = { ...state.agentLogs };
   const agentLogMeta = { ...state.agentLogMeta };
+  let logsTouched = false;
   let agentEvents: AgentSlice['agentEvents'] | null = null;
   let agentStreamLines: AgentSlice['agentStreamLines'] | null = null;
   let agentHeartbeat: AgentSlice['agentHeartbeat'] | null = null;
@@ -71,6 +73,7 @@ export function handleAppendAgentLogBatch(
 
   for (const [agentId, chunks, arrivedAt] of batch) {
     if (chunks.length === 0 || wasAgentRemoved(agentId)) continue;
+    logsTouched = true;
     const meta = agentLogMeta[agentId] ?? { seq: 0, bytes: 0 };
     // Trim oldest chunks past either cap, but always keep the newest chunk.
     const { logs: updated, bytes } = appendCappedLog(
@@ -96,8 +99,8 @@ export function handleAppendAgentLogBatch(
     const newStreamLines: ReturnType<typeof capture.push> = [];
     chunks.forEach((chunk, i) => {
       const at = arrivedAt?.[i] ?? now;
-      newEvents.push(...extractor.push(chunk, at));
-      newStreamLines.push(...capture.push(chunk, at));
+      appendAll(newEvents, extractor.push(chunk, at));
+      appendAll(newStreamLines, capture.push(chunk, at));
     });
 
     recordAgentLogEvents(
@@ -131,6 +134,8 @@ export function handleAppendAgentLogBatch(
       }
     }
   }
+
+  if (!logsTouched) return;
 
   set({
     agentLogs,

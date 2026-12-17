@@ -53,16 +53,35 @@ fn rules() -> &'static Compiled {
 /// as `OutputBuffers` keeps it.
 pub fn awaits_input(text: &str) -> bool {
     let rules = rules();
-    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
-    let lines: Vec<String> = normalized
-        .split('\n')
-        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
-        .filter(|line| line.chars().any(char::is_alphanumeric))
-        .collect();
-    let start = lines.len().saturating_sub(rules.scanned_lines);
-    lines[start..]
-        .iter()
-        .any(|line| rules.patterns.iter().any(|pattern| pattern.is_match(line)))
+    if rules.scanned_lines == 0 {
+        return false;
+    }
+    let mut normalized = String::new();
+    let mut seen = 0usize;
+    for raw_line in text.rsplit(['\n', '\r']) {
+        if !raw_line.chars().any(char::is_alphanumeric) {
+            continue;
+        }
+        normalized.clear();
+        for word in raw_line.split_whitespace() {
+            if !normalized.is_empty() {
+                normalized.push(' ');
+            }
+            normalized.push_str(word);
+        }
+        if rules
+            .patterns
+            .iter()
+            .any(|pattern| pattern.is_match(&normalized))
+        {
+            return true;
+        }
+        seen += 1;
+        if seen >= rules.scanned_lines {
+            break;
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -85,5 +104,15 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn awaits_input_large_buffer_with_crlf_trailing_prompt() {
+        let noise = "building crate output line...\r\n".repeat(6000);
+        let buf = format!("{noise}Continue? [y/N]\r\n\r\n");
+        let t0 = std::time::Instant::now();
+        let detected = awaits_input(&buf);
+        let _ = t0.elapsed();
+        assert!(detected);
     }
 }
