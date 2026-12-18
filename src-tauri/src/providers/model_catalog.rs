@@ -49,9 +49,12 @@ pub fn builtin_discovery(provider_id: &str, executable: &str) -> Option<ModelsDi
             format: ModelsDiscoveryFormat::GrokBullet,
             cache_seconds: DEFAULT_CACHE_SECONDS,
         }),
+        // `codex debug models` answers for this very binary; the shared
+        // ~/.codex/models_cache.json is also written by other Codex versions
+        // (desktop app, daemon) and is only the fallback.
         "codex" => Some(ModelsDiscoveryConfig {
-            command: String::new(),
-            args: vec![],
+            command: executable.to_string(),
+            args: vec!["debug".into(), "models".into()],
             format: ModelsDiscoveryFormat::CodexCache,
             cache_seconds: DEFAULT_CACHE_SECONDS,
         }),
@@ -297,6 +300,13 @@ pub fn discover(config: &ModelsDiscoveryConfig) -> Result<Vec<DiscoveredModel>, 
             Ok(parse_grok_bullet(&output))
         }
         ModelsDiscoveryFormat::CodexCache => {
+            if !config.command.trim().is_empty() {
+                let live = run_command(&config.command, &config.args)
+                    .and_then(|output| parse_codex_cache(&output));
+                if matches!(&live, Ok(models) if !models.is_empty()) {
+                    return live;
+                }
+            }
             let path = codex_cache_path()?;
             let raw = fs::read_to_string(&path)
                 .map_err(|err| format!("Could not read {}: {err}", path.display()))?;
@@ -401,7 +411,8 @@ pub fn parse_grok_bullet(output: &str) -> Vec<DiscoveredModel> {
     models
 }
 
-/// Codex `~/.codex/models_cache.json` — only `visibility: "list"` entries.
+/// Codex `debug models` output or `~/.codex/models_cache.json` (same shape) —
+/// only `visibility: "list"` entries.
 pub fn parse_codex_cache(raw: &str) -> Result<Vec<DiscoveredModel>, String> {
     #[derive(Deserialize)]
     struct CacheFile {
@@ -434,7 +445,8 @@ pub fn parse_codex_cache(raw: &str) -> Result<Vec<DiscoveredModel>, String> {
 
 /// Modification time of the file a discovery reads (only Codex reads a file).
 fn source_modified_unix(config: &ModelsDiscoveryConfig) -> Option<u64> {
-    if config.format != ModelsDiscoveryFormat::CodexCache {
+    // With a command the answer comes from the binary, not from the file.
+    if config.format != ModelsDiscoveryFormat::CodexCache || !config.command.trim().is_empty() {
         return None;
     }
     let modified = fs::metadata(codex_cache_path().ok()?)
@@ -552,6 +564,20 @@ Available models:\n  - grok-4.7\n  - grok-4.7-build-fast\n  * grok-4.5 (default)
         assert_eq!(ids(Some(cached.fetched_at_unix - 1)), vec!["stale"]);
         assert_eq!(ids(Some(now_unix() - 60)), vec!["live"], "source is newer");
         fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn codex_discovery_asks_its_own_binary_and_falls_back_to_the_file() {
+        let config = builtin_discovery("codex", "/opt/homebrew/bin/codex").unwrap();
+        assert_eq!(config.command, "/opt/homebrew/bin/codex");
+        assert_eq!(config.args, vec!["debug", "models"]);
+        // A binary that cannot answer falls through to the cache-file path
+        // (which errors or not depending on this machine, never panics).
+        let broken = ModelsDiscoveryConfig {
+            command: "/nonexistent/codex".into(),
+            ..config
+        };
+        let _ = discover(&broken);
     }
 
     #[test]

@@ -12,7 +12,7 @@
 //! A static entry in `dynamic-providers/antigravity.json` always wins over
 //! anything proposed here (see `model_catalog::merge_catalog`).
 //!
-//! Codex: `gpt-6.2-sol`, `gpt-6.2-astra` and `gpt-6.1-terra` are listed by the
+//! Codex: `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.3-astra` and `gpt-6.1-terra` are listed by the
 //! CLI but have no static entry. Their numbers are a **PROPOSAL** (no official
 //! source): each mirrors its sibling model (`gpt-6.1-sol`, `gpt-6-astra`,
 //! `gpt-5.6-terra`). `gpt-5.6-sol` and `gpt-5.6-terra` are hidden by the codex
@@ -93,7 +93,7 @@ const CODEX_USE_TERRA: &str =
 pub fn codex_proposal(model_id: &str) -> Option<ProposedMeta> {
     let (rank, cost, use_for) = match model_id.to_ascii_lowercase().as_str() {
         "gpt-6.2-sol" => (3, 6.0, CODEX_USE_SOL),
-        "gpt-6.2-astra" => (4, 12.0, CODEX_USE_ASTRA),
+        "gpt-6.2-astra" | "gpt-6.3-astra" => (4, 12.0, CODEX_USE_ASTRA),
         "gpt-6.1-terra" => (2, 3.0, CODEX_USE_TERRA),
         _ => return None,
     };
@@ -169,6 +169,8 @@ mod tests {
         assert_eq!((sol.rank, sol.relative_cost), (Some(3), Some(6.0)));
         let astra = codex_proposal("gpt-6.2-astra").unwrap();
         assert_eq!((astra.rank, astra.relative_cost), (Some(4), Some(12.0)));
+        let astra3 = codex_proposal("gpt-6.3-astra").unwrap();
+        assert_eq!((astra3.rank, astra3.relative_cost), (Some(4), Some(12.0)));
         let terra = codex_proposal("gpt-6.1-terra").unwrap();
         assert_eq!((terra.rank, terra.relative_cost), (Some(2), Some(3.0)));
         for meta in [sol, astra, terra] {
