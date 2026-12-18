@@ -10,7 +10,7 @@ export type QuotaBlockScope =
   { kind: 'provider' } | { kind: 'family'; prefix: string } | { kind: 'model'; model: string };
 
 export type QuotaBlockReason =
-  'quota_exhausted' | 'rate_limited' | 'silent_model_fallback' | 'manual';
+  'quota_exhausted' | 'rate_limited' | 'silent_model_fallback' | 'model_not_accessible' | 'manual';
 
 export interface QuotaBlock {
   id: string;

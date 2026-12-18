@@ -221,6 +221,9 @@ pub fn detect_in_text(ctx: &DetectionContext<'_>, text: &str) -> Option<QuotaBlo
         if line.is_empty() {
             continue;
         }
+        if let Some(block) = detect_model_not_accessible_line(ctx, &provider, line) {
+            return Some(block);
+        }
         if let Some(block) = detect_quota_line(ctx, &provider, line) {
             return Some(block);
         }
@@ -229,6 +232,55 @@ pub fn detect_in_text(ctx: &DetectionContext<'_>, text: &str) -> Option<QuotaBlo
         }
     }
     None
+}
+
+/// Codex answers HTTP 400 `model_not_found` / `model_not_in_accessible_catalog`
+/// when the ChatGPT account does not get the model. That says nothing about the
+/// rest of the provider, so only the one model is blocked. Without a model to
+/// name (spawned as `auto`) nothing is blocked.
+fn detect_model_not_accessible_line(
+    ctx: &DetectionContext<'_>,
+    provider: &str,
+    line: &str,
+) -> Option<QuotaBlock> {
+    if provider != "codex" {
+        return None;
+    }
+    let lower = line.to_ascii_lowercase();
+    if !(lower.contains("model_not_in_accessible_catalog")
+        || lower.contains("model_not_found")
+        || (lower.contains("model is not supported") && lower.contains("codex")))
+    {
+        return None;
+    }
+    let model = extract_unsupported_model(line).or_else(|| {
+        ctx.spawned_model
+            .map(str::trim)
+            .filter(|m| !m.is_empty() && !m.eq_ignore_ascii_case("auto"))
+            .map(str::to_string)
+    })?;
+    Some(build_block(
+        ctx,
+        provider,
+        QuotaBlockScope::Model {
+            model: model.clone(),
+        },
+        QuotaBlockReason::ModelNotAccessible,
+        format!("{model} is not offered to this account; pick another model"),
+        line,
+    ))
+}
+
+/// `The 'gpt-6.1-sol' model is not supported when using Codex with a ChatGPT account`
+fn extract_unsupported_model(line: &str) -> Option<String> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(r#"(?i)['"]([a-z0-9._-]+)['"]\s+model\s+is\s+not\s+supported"#)
+            .expect("valid regex")
+    });
+    re.captures(line)
+        .and_then(|caps| caps.get(1))
+        .map(|m| m.as_str().to_string())
 }
 
 fn detect_quota_line(ctx: &DetectionContext<'_>, provider: &str, line: &str) -> Option<QuotaBlock> {
@@ -640,6 +692,51 @@ mod tests {
         )
         .expect("should detect gemini resource exhausted");
         assert_eq!(gemini_block.scope, QuotaBlockScope::Provider);
+    }
+
+    #[test]
+    fn codex_model_not_found_blocks_only_that_model() {
+        let ctx = DetectionContext {
+            provider: "codex",
+            spawned_model: Some("gpt-6.1-sol"),
+            catalog: &[],
+            source_agent_id: Some("agent-9"),
+            now: fixed_now(),
+            default_ttl_minutes: 60,
+        };
+        let line = "unexpected status 400 Bad Request: {\"error\":{\"message\":\"The 'gpt-6.1-terra' model is not supported when using Codex with a ChatGPT account.\",\"code\":\"model_not_found\",\"subreason\":\"model_not_in_accessible_catalog\"}}";
+        let block = detect_in_text(&ctx, line).expect("should detect");
+        // The model named in the message wins over the spawned one.
+        assert_eq!(
+            block.scope,
+            QuotaBlockScope::Model {
+                model: "gpt-6.1-terra".into()
+            }
+        );
+        assert_eq!(block.reason, QuotaBlockReason::ModelNotAccessible);
+        assert!(block.matches_model("codex", "gpt-6.1-terra"));
+        assert!(!block.matches_model("codex", "gpt-6-luna"));
+
+        let bare = detect_in_text(&ctx, "error code: model_not_found").expect("falls back");
+        assert_eq!(
+            bare.scope,
+            QuotaBlockScope::Model {
+                model: "gpt-6.1-sol".into()
+            }
+        );
+    }
+
+    #[test]
+    fn codex_model_not_found_without_a_model_blocks_nothing() {
+        let ctx = DetectionContext {
+            provider: "codex",
+            spawned_model: None,
+            catalog: &[],
+            source_agent_id: None,
+            now: fixed_now(),
+            default_ttl_minutes: 60,
+        };
+        assert!(detect_in_text(&ctx, "code: model_not_found").is_none());
     }
 
     #[test]

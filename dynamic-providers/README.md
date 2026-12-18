@@ -160,6 +160,13 @@ static `info.models` metadata:
   so Settings can mark them. User policy is never rewritten.
 - A spawn that names an unavailable or unknown id is refused with a clear
   message that lists the current models.
+- `codex-cache` reads a file Codex rewrites on its own, so a catalog saved
+  under `model-catalog/` counts as stale as soon as `models_cache.json` is
+  newer. The CLI only lists what its version and account get; upgrade Codex to
+  see newer families.
+- A Codex spawn that dies with `model_not_found` / `model_not_in_accessible_catalog`
+  records a block (`model_not_accessible`) on that one model, so supervisors stop
+  picking it.
 
 ```json
 "modelsDiscovery": {

@@ -757,6 +757,7 @@ const quotaBlockReason = z.enum([
   'quota_exhausted',
   'rate_limited',
   'silent_model_fallback',
+  'model_not_accessible',
   'manual',
 ]);
 

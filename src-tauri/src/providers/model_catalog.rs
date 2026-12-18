@@ -74,13 +74,34 @@ pub fn resolve_models(
     let discovery = discovery
         .cloned()
         .or_else(|| builtin_discovery(provider_id, executable));
-    let Some(discovery) = discovery else {
+    let source_mtime = discovery.as_ref().and_then(source_modified_unix);
+    resolve_models_with(
+        provider_id,
+        discovery.as_ref(),
+        static_models,
+        cache_dir,
+        source_mtime,
+    )
+}
+
+/// `source_mtime`: when the file a discovery reads was last written. A cached
+/// catalog older than that is stale, however young it is.
+fn resolve_models_with(
+    provider_id: &str,
+    discovery: Option<&ModelsDiscoveryConfig>,
+    static_models: &[ModelOption],
+    cache_dir: Option<&Path>,
+    source_mtime: Option<u64>,
+) -> Vec<ModelOption> {
+    let Some(discovery) = discovery.cloned() else {
         return mark_all_available(static_models);
     };
 
     let cache_path = cache_dir.map(|dir| dir.join(format!("{provider_id}.json")));
     if let Some(path) = cache_path.as_ref() {
-        if let Some(cached) = read_fresh_cache(path, discovery.cache_seconds) {
+        if let Some(cached) = read_fresh_cache(path, discovery.cache_seconds)
+            .filter(|cached| source_mtime.map_or(true, |mtime| cached.fetched_at_unix >= mtime))
+        {
             return merge_catalog(static_models, &cached.models, provider_id);
         }
     }
@@ -411,6 +432,20 @@ pub fn parse_codex_cache(raw: &str) -> Result<Vec<DiscoveredModel>, String> {
         .collect())
 }
 
+/// Modification time of the file a discovery reads (only Codex reads a file).
+fn source_modified_unix(config: &ModelsDiscoveryConfig) -> Option<u64> {
+    if config.format != ModelsDiscoveryFormat::CodexCache {
+        return None;
+    }
+    let modified = fs::metadata(codex_cache_path().ok()?)
+        .and_then(|meta| meta.modified())
+        .ok()?;
+    modified
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|age| age.as_secs())
+}
+
 fn codex_cache_path() -> Result<PathBuf, String> {
     let home = dirs::home_dir().ok_or_else(|| "HOME is unset".to_string())?;
     Ok(home.join(".codex/models_cache.json"))
@@ -487,6 +522,36 @@ Available models:\n  - grok-4.7\n  - grok-4.7-build-fast\n  * grok-4.5 (default)
             models.iter().map(|m| m.value.as_str()).collect::<Vec<_>>(),
             vec!["grok-4.7", "grok-4.7-build-fast", "grok-4.5"]
         );
+    }
+
+    #[test]
+    fn a_cache_older_than_its_source_file_is_not_served() {
+        let dir = std::env::temp_dir().join(format!("auric-catalog-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let cached = CachedCatalog {
+            fetched_at_unix: now_unix() - 600,
+            models: vec![DiscoveredModel {
+                value: "stale".into(),
+                label: "Stale".into(),
+            }],
+        };
+        fs::write(dir.join("p.json"), serde_json::to_string(&cached).unwrap()).unwrap();
+        let discovery = ModelsDiscoveryConfig {
+            command: "printf".into(),
+            args: vec!["live\\tLive\\n".into()],
+            format: ModelsDiscoveryFormat::TsvIdLabel,
+            cache_seconds: 3600,
+        };
+        let ids = |mtime| -> Vec<String> {
+            resolve_models_with("p", Some(&discovery), &[], Some(&dir), mtime)
+                .into_iter()
+                .map(|m| m.value)
+                .collect()
+        };
+        assert_eq!(ids(None), vec!["stale"], "no source file: cache serves");
+        assert_eq!(ids(Some(cached.fetched_at_unix - 1)), vec!["stale"]);
+        assert_eq!(ids(Some(now_unix() - 60)), vec!["live"], "source is newer");
+        fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

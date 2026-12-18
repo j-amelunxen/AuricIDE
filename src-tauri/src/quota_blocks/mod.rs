@@ -41,6 +41,8 @@ pub enum QuotaBlockReason {
     QuotaExhausted,
     RateLimited,
     SilentModelFallback,
+    /// The CLI refused the model for this account (`model_not_found`).
+    ModelNotAccessible,
     Manual,
 }
 
@@ -50,6 +52,7 @@ impl QuotaBlockReason {
             Self::QuotaExhausted => "quota_exhausted",
             Self::RateLimited => "rate_limited",
             Self::SilentModelFallback => "silent_model_fallback",
+            Self::ModelNotAccessible => "model_not_accessible",
             Self::Manual => "manual",
         }
     }
