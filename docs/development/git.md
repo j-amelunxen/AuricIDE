@@ -36,6 +36,16 @@ repo). From there **the repository is resolved per path, never from
   opened folder itself cannot be ignored. TypeScript:
   `src/lib/config/ignoredRepos.ts`; Rust: `src-tauri/src/ignored_repos.rs`;
   both tested against `ignoredRepos.fixtures.json`.
+- **Reads sent once per repository run in the read lane.** `git_status`,
+  `git_branch_info`, `git_worktree_list` and `git_merge_state` are asked for
+  every discovered repo at once on each refresh. They run through
+  `GIT_READS` (`src-tauri/src/git/read_lane.rs`): on the blocking pool, four
+  at a time. A `#[tauri::command(async)] fn` runs on an async worker instead,
+  and there are only as many workers as CPU cores — with more repos than
+  cores the reads held all of them and every other command, a folder
+  listing included, waited for the batch. A new command that the frontend
+  fans out per repo belongs in the lane too; `read_lane_tests.rs` lists the
+  ones that are.
 - Left as it was, deliberately: goal-line evidence (`gitLogSince(rootPath)`)
   and opening a _subfolder_ of a repo (no upward discovery).
 

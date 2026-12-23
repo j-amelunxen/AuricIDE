@@ -15,6 +15,7 @@ use super::merge::{
 use super::operation_step::{
     git_operation_step_impl, without_repo_location_vars, OPERATION_STEP_TIMEOUT,
 };
+use super::read_lane::GIT_READS;
 use super::refs_ops::{
     git_branch_create_impl, git_branch_delete_impl, git_branch_rename_impl, git_checkout_impl,
     git_pick_impl, git_tag_create_impl, git_tag_delete_impl, PickKind,
@@ -28,9 +29,12 @@ use super::worktrees::{
 };
 use std::path::{Path, PathBuf};
 
-#[tauri::command(async)]
-pub fn git_status(repo_path: String) -> Result<Vec<GitFileStatus>, String> {
-    git_status_impl(&repo_path)
+// Sent once per repository on every refresh, so it runs in the read lane and
+// not on an async worker, as do `git_branch_info`, `git_worktree_list` and
+// `git_merge_state`. See `read_lane`.
+#[tauri::command]
+pub async fn git_status(repo_path: String) -> Result<Vec<GitFileStatus>, String> {
+    GIT_READS.run(move || git_status_impl(&repo_path)).await?
 }
 
 #[tauri::command(async)]
@@ -43,9 +47,11 @@ pub fn git_projects_dirty(paths: Vec<String>) -> Vec<ProjectDirty> {
     git_projects_dirty_impl(&paths)
 }
 
-#[tauri::command(async)]
-pub fn git_branch_info(repo_path: String) -> Result<BranchInfo, String> {
-    git_branch_info_impl(&repo_path)
+#[tauri::command]
+pub async fn git_branch_info(repo_path: String) -> Result<BranchInfo, String> {
+    GIT_READS
+        .run(move || git_branch_info_impl(&repo_path))
+        .await?
 }
 
 #[tauri::command(async)]
@@ -145,9 +151,11 @@ pub fn git_worktree_add(repo_path: String, name: String) -> Result<GitWorktree, 
     git_worktree_add_impl(&repo_path, &name)
 }
 
-#[tauri::command(async)]
-pub fn git_worktree_list(repo_path: String) -> Result<Vec<GitWorktree>, String> {
-    git_worktree_list_impl(&repo_path)
+#[tauri::command]
+pub async fn git_worktree_list(repo_path: String) -> Result<Vec<GitWorktree>, String> {
+    GIT_READS
+        .run(move || git_worktree_list_impl(&repo_path))
+        .await?
 }
 
 #[tauri::command(async)]
@@ -179,9 +187,11 @@ pub fn git_worktree_merge_into_default(
     )
 }
 
-#[tauri::command(async)]
-pub fn git_merge_state(repo_path: String) -> Result<GitMergeState, String> {
-    git_merge_state_impl(&repo_path)
+#[tauri::command]
+pub async fn git_merge_state(repo_path: String) -> Result<GitMergeState, String> {
+    GIT_READS
+        .run(move || git_merge_state_impl(&repo_path))
+        .await?
 }
 
 #[tauri::command(async)]

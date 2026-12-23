@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "id": "system.git",
   "title": "Git (git2)",
-  "description": "All git behaviour of the backend, built on git2-rs: commands.rs exposes the IPC commands and dispatches to status, diff, file compare, staging, merge, worktree, log and blame modules. Blame supplies the historical file path for opening a revision diff across renames. Agents and the control socket call the worktree functions directly.",
+  "description": "All git behaviour of the backend, built on git2-rs: commands.rs exposes the IPC commands and dispatches to status, diff, file compare, staging, merge, worktree, log and blame modules. Per-repository reads run in read_lane.rs, off the async workers. Blame supplies the historical file path for opening a revision diff across renames. Agents and the control socket call the worktree functions directly.",
   "nodes": [
     {
       "id": "commands",
@@ -18,7 +18,7 @@
           "value": "45"
         }
       ],
-      "position": [7.25, 0, 0]
+      "position": [-7.25, 0, 0]
     },
     {
       "id": "status",
@@ -27,7 +27,7 @@
       "group": "read",
       "level": 1,
       "weight": 0.6,
-      "position": [-7.9, -5.8, 0]
+      "position": [-13.15, -5.8, 0]
     },
     {
       "id": "discovery",
@@ -36,7 +36,7 @@
       "group": "read",
       "level": 2,
       "weight": 0.6,
-      "position": [-4.05, -11.2, 0]
+      "position": [-7.1, -11.2, 0]
     },
     {
       "id": "diff",
@@ -45,7 +45,7 @@
       "group": "read",
       "level": 2,
       "weight": 0.6,
-      "position": [3.95, -11.2, 0]
+      "position": [-2.9, -11.2, 0]
     },
     {
       "id": "fileCompare",
@@ -54,7 +54,7 @@
       "group": "read",
       "level": 2,
       "weight": 0.4,
-      "position": [-0.05, -11.2, 0]
+      "position": [-11.1, -11.2, 0]
     },
     {
       "id": "log",
@@ -63,7 +63,7 @@
       "group": "read",
       "level": 1,
       "weight": 0.4,
-      "position": [-3.9, -5.8, 0]
+      "position": [-17.15, -5.8, 0]
     },
     {
       "id": "blame",
@@ -72,7 +72,16 @@
       "group": "read",
       "level": 1,
       "weight": 0.3,
-      "position": [-0.2, -5.8, 0]
+      "position": [-9.25, -5.8, 0]
+    },
+    {
+      "id": "readLane",
+      "label": "read_lane.rs",
+      "preset": "box",
+      "group": "read",
+      "level": 1,
+      "weight": 0.3,
+      "position": [-5.65, -5.8, 0]
     },
     {
       "id": "staging",
@@ -81,7 +90,7 @@
       "group": "write",
       "level": 1,
       "weight": 0.6,
-      "position": [6.7, -5.8, 0]
+      "position": [8.65, -5.8, 0]
     },
     {
       "id": "discard",
@@ -90,7 +99,7 @@
       "group": "write",
       "level": 1,
       "weight": 0.3,
-      "position": [15.2, -5.8, 0]
+      "position": [17.15, -5.8, 0]
     },
     {
       "id": "merge",
@@ -106,7 +115,7 @@
           "value": "1060"
         }
       ],
-      "position": [11.1, -5.8, 0]
+      "position": [13.05, -5.8, 0]
     },
     {
       "id": "operationStep",
@@ -115,7 +124,7 @@
       "group": "write",
       "level": 2,
       "weight": 0.5,
-      "position": [11.05, -11.2, 0]
+      "position": [4.2, -11.2, 0]
     },
     {
       "id": "worktrees",
@@ -130,7 +139,7 @@
           "value": "693"
         }
       ],
-      "position": [-15.2, -5.8, 0]
+      "position": [1.35, -5.8, 0]
     },
     {
       "id": "worktreeInclude",
@@ -139,7 +148,7 @@
       "group": "worktrees",
       "level": 2,
       "weight": 0.4,
-      "position": [-11.05, -11.2, 0]
+      "position": [11.1, -11.2, 0]
     },
     {
       "id": "backend",
@@ -148,7 +157,7 @@
       "group": "neighbours",
       "level": 0,
       "weight": 0.3,
-      "position": [-0.05, 0, 0]
+      "position": [0.05, 0, 0]
     },
     {
       "id": "agents",
@@ -157,7 +166,7 @@
       "group": "neighbours",
       "level": 0,
       "weight": 0.3,
-      "position": [-7.25, 0, 0]
+      "position": [3.65, 0, 0]
     },
     {
       "id": "controlSocket",
@@ -166,7 +175,7 @@
       "group": "neighbours",
       "level": 0,
       "weight": 0.3,
-      "position": [-3.65, 0, 0]
+      "position": [7.25, 0, 0]
     }
   ],
   "edges": [
@@ -206,6 +215,12 @@
       "from": "commands",
       "to": "blame",
       "kind": "calls"
+    },
+    {
+      "from": "commands",
+      "to": "readLane",
+      "kind": "calls",
+      "label": "per-repo reads"
     },
     {
       "from": "commands",
@@ -305,7 +320,7 @@
       "rows": [
         {
           "label": "source files",
-          "value": "14"
+          "value": "18"
         },
         {
           "label": "IPC commands",
@@ -313,7 +328,7 @@
         },
         {
           "label": "unit tests",
-          "value": "182"
+          "value": "269"
         },
         {
           "label": "library",

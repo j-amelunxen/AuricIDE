@@ -198,6 +198,7 @@ mod graph_tests;
 mod log_tests;
 mod merge_tests;
 mod operation_step_tests;
+mod read_lane_tests;
 mod refs_ops_tests;
 mod staging_tests;
 mod status_tests;

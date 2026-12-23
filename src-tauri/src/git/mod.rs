@@ -8,6 +8,7 @@ pub mod graph;
 pub mod log;
 pub mod merge;
 pub mod operation_step;
+pub mod read_lane;
 pub mod refs_ops;
 pub mod staging;
 pub mod status;
