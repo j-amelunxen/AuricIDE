@@ -12,6 +12,8 @@ import {
   sameEntryPaths,
 } from '@/lib/explorer/treeRefresh';
 import { createCoalescingRunner } from '@/lib/ide/coalescingRunner';
+import { createCostBoundedRunner, type CostBoundedRunner } from '@/lib/ide/costBoundedRunner';
+import { recheckEvidenceAfterFileChange } from '@/lib/evidence/recheckAfterFileChange';
 import type { TreeChangeSummary } from '@/lib/ide/fsEventRouter';
 import { perfBreadcrumbs } from '@/lib/perf/freezeProbe';
 import { DISCARD_UNSAVED_PM } from '@/lib/pm/unsavedLeave';
@@ -35,6 +37,12 @@ interface IndexScope {
 }
 
 const FULL: IndexScope = { discoverRepos: true, listFiles: true };
+/**
+ * Share of the time that rebuilding the project file list for file events may
+ * take. The rebuild walks the whole project, so a tenth keeps it unnoticeable
+ * in a small project and bounded in a huge one. See `createCostBoundedRunner`.
+ */
+const FILE_LIST_TIME_SHARE = 0.1;
 /** Callers that cannot say what changed get the expensive, always-correct answer. */
 const STRUCTURAL: TreeChangeSummary = { structural: true, ignoreRulesChanged: false };
 
@@ -87,6 +95,19 @@ export function useTreeRefresh(
     return true;
   }, [confirmLeaveUnsavedPm]);
 
+  const listProjectFiles = useCallback(
+    async (rootPath: string, isCurrent: () => boolean): Promise<void> => {
+      const files = await perfBreadcrumbs.span(
+        'list-all-files',
+        () => listAllFiles(rootPath),
+        (listed) => ({ paths: listed.length })
+      );
+      if (!isCurrent()) return;
+      await perfBreadcrumbs.span('set-all-files', async () => state.setAllFiles(files));
+    },
+    [state]
+  );
+
   const refreshProjectIndexes = useCallback(
     async (
       rootPath: string,
@@ -107,25 +128,46 @@ export function useTreeRefresh(
           onGitReady?.();
           return refreshMergeStates();
         });
-      // The project-wide file list only changes when paths appear or vanish;
-      // walking it again for a content write is the most expensive no-op here.
+      // An opened or manually refreshed project is listed now. File events ask
+      // for the list through `requestFileList`, which bounds what it may cost.
       const fileList = scope.listFiles
-        ? perfBreadcrumbs
-            .span(
-              'list-all-files',
-              () => listAllFiles(rootPath),
-              (files) => ({ paths: files.length })
-            )
-            .then((files) => {
-              if (!isCurrent()) return;
-              return perfBreadcrumbs.span('set-all-files', async () => state.setAllFiles(files));
-            })
-            .catch(() => undefined)
+        ? listProjectFiles(rootPath, isCurrent).catch(() => undefined)
         : Promise.resolve();
       await Promise.all([gitRefresh.catch(() => undefined), fileList]);
     },
-    [state]
+    [listProjectFiles]
   );
+
+  const listProjectFilesRef = useRef(listProjectFiles);
+  useEffect(() => {
+    listProjectFilesRef.current = listProjectFiles;
+  });
+  const fileListRunnerRef = useRef<CostBoundedRunner | null>(null);
+  const fileListRootRef = useRef<string | null>(null);
+  useEffect(() => () => fileListRunnerRef.current?.dispose(), []);
+
+  /**
+   * Rebuilds the project file list for a change the watcher reported. It runs
+   * beside the tree refresh and never inside it: the changed folders are one
+   * read each, the list is a walk of everything.
+   */
+  const requestFileList = (rootPath: string): void => {
+    fileListRunnerRef.current ??= createCostBoundedRunner(async () => {
+      const root = fileListRootRef.current;
+      if (!root) return;
+      const before = useStore.getState().allFilePaths;
+      await listProjectFilesRef.current(root, () => useStore.getState().rootPath === root);
+      // `file_exists` evidence reads the list, which lands after the sweep
+      // the file events themselves started.
+      if (useStore.getState().allFilePaths !== before) recheckEvidenceAfterFileChange();
+    }, FILE_LIST_TIME_SHARE);
+    if (fileListRootRef.current !== rootPath) {
+      // What the last project's walk cost says nothing about this one.
+      fileListRootRef.current = rootPath;
+      fileListRunnerRef.current.reset();
+    }
+    fileListRunnerRef.current.request();
+  };
 
   const badgeResolver = () => {
     const { repos, repoStates } = useStore.getState();
@@ -214,6 +256,9 @@ export function useTreeRefresh(
 
     const touchesRoot = dirs.includes(rootPath);
     perfBreadcrumbs.add('fs-flush', { dirs: dirs.length, root: touchesRoot, ...summary });
+    // The list only changes when paths appear or vanish; walking the project
+    // again for a content write is the most expensive no-op here.
+    if (summary.structural) requestFileList(rootPath);
 
     if (touchesRoot) {
       await perfBreadcrumbs.span('root-refresh', async () => {
@@ -224,17 +269,13 @@ export function useTreeRefresh(
         const rootChanged = !sameEntryPaths(entries, useStore.getState().fileTree ?? []);
         await refreshProjectIndexes(
           rootPath,
-          { discoverRepos: summary.structural && rootChanged, listFiles: summary.structural },
+          { discoverRepos: summary.structural && rootChanged, listFiles: false },
           isCurrent
         );
         if (isCurrent()) applyRootEntries(entries);
       });
     } else {
-      await refreshProjectIndexes(
-        rootPath,
-        { discoverRepos: false, listFiles: summary.structural },
-        isCurrent
-      );
+      await refreshProjectIndexes(rootPath, { discoverRepos: false, listFiles: false }, isCurrent);
     }
 
     if (!isCurrent()) return;

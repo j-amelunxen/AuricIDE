@@ -114,8 +114,11 @@ remain in `lib/store`; the model does not load store initialization or IPC.
 - `deepHighlightExtension` – async Transformers.js NER plus paragraph intent
   classification (`src/lib/nlp/`, not `src/lib/editor/`)
 - `mermaidWidgetExtension` – inline Mermaid diagrams with zoom, fit and scrolling
-- `markdownTableWidgetExtension` – rendered GFM tables below their editable source
-- `markdownLinkExtension` – Cmd/Ctrl-click on relative Markdown links opens the destination in a tab
+- `markdownTableWidgetExtension` – rendered GFM tables
+- `renderedBlockWidget` – the one rule for both: away from the caret the rendering replaces its
+  source; **Edit**, a double-click or moving the caret in shows the source with the rendering below it
+- `markdownLinkExtension` – Cmd/Ctrl-press on a relative Markdown link opens the destination in a tab
+- `modifierHoverTarget` – while Cmd/Ctrl is held, marks what a press under the pointer would open
 - `wikiLink broken/hover/completion extensions` – `[[WikiLink]]` completion, hover popups, and broken link markers
 - `markdownFoldExtension` – heading-based section folding
 - `createGitGutter` – per-line git status in gutter
@@ -227,3 +230,34 @@ and the workspace file index still run beside the first root listing, so the
 user can open files while dates are empty. `folder-dates-ready` then updates
 only newer dates. Expanded children stay. The breadcrumbs `read-explorer-root`
 and `read-explorer-folder-dates` measure the first listing and the cache reread.
+
+## The project file list
+
+`list_all_files` walks the whole project and returns every file path. Quick
+Open, wiki links, the Mission Control spec list and `file_exists` evidence
+read the result from the store (`allFilePaths`). Three rules keep that walk
+from running the app:
+
+- **It runs beside the tree refresh, never inside it.** A watcher flush
+  re-reads the changed folders (one shallow read each) and asks for the list
+  separately through `requestFileList` in `useTreeRefresh`. The explorer does
+  not wait for the walk.
+- **For file events it may cost a tenth of the time.**
+  `createCostBoundedRunner` (`src/lib/ide/costBoundedRunner.ts`) rests nine
+  times as long as the last walk took before the next one: unnoticeable at
+  20 ms, about three minutes after a 20 s walk of a million files. Requests
+  made meanwhile become one walk at the end of the rest. Opening a project and
+  the Refresh button list at once; a newly opened project owes nothing for the
+  previous one.
+- **Evidence is checked again when a different list lands**
+  (`recheckEvidenceAfterFileChange`), because the list now arrives after the
+  sweep the file events start.
+
+The walk leaves out VCS internals, `.auric`, dependency trees and tool caches
+(`FILE_LIST_PRUNED_DIRS`, twin `PRUNED_DIRS` in `src/mcp/stationEvidence.ts`,
+both pinned by `backendNames.fixtures.json`). Build output and reports stay
+in, since a station may wait for `coverage/lcov.info`.
+
+The cost of a walk still grows with the project. Folders with hundreds of
+thousands of files want the index kept in the backend and queried, not
+shipped; that is not built.

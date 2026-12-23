@@ -1,5 +1,5 @@
 import { AUTOSAVE_DELAY_MS } from '@/lib/editor/autosave';
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { SetStateAction } from 'react';
@@ -22,6 +22,11 @@ const mockDeleteFile = vi.fn();
 // The agent window's host listens for another window; none exists here.
 const mockShowGraph = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/git/graphEntry', () => ({ showGraph: mockShowGraph }));
+const mockRecheckEvidence = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/evidence/recheckAfterFileChange', () => ({
+  recheckEvidenceAfterFileChange: mockRecheckEvidence,
+}));
+let mockAllFilePaths: string[] = [];
 
 vi.mock('@/lib/agents/agentWindowHost', () => ({
   installAgentWindowHost: () => () => {},
@@ -164,6 +169,7 @@ vi.mock('@/lib/store', () => {
     rootPath: mockRootPath,
     activeTabId: mockActiveTabId,
     fileTree: mockFileTree,
+    allFilePaths: mockAllFilePaths,
     saveGoals: mockSaveGoals,
     markDirty: mockMarkDirty,
     updateFileInIndex: mockUpdateFileInIndex,
@@ -306,6 +312,7 @@ describe('useIDEHandlers', () => {
     mockDiscoverAndRefreshGit.mockResolvedValue(undefined);
     mockSaveGoals.mockResolvedValue(undefined);
     mockListAllFiles.mockResolvedValue([]);
+    mockAllFilePaths = [];
     mockState.rootPath = null;
     mockRootPath = null;
     mockState.contextMenu = null;
@@ -1197,7 +1204,101 @@ describe('useIDEHandlers', () => {
       await result.current.handleRefreshDirs(['/p/src/lib']);
 
       expect(mockRefreshGitStatus).toHaveBeenCalledWith();
-      expect(mockState.setAllFiles).toHaveBeenCalledWith(['/p/src/lib/a.ts']);
+      await vi.waitFor(() =>
+        expect(mockState.setAllFiles).toHaveBeenCalledWith(['/p/src/lib/a.ts'])
+      );
+    });
+
+    it('does not make the tree wait for the project file list', async () => {
+      // The list is a walk of the whole project. In a folder of a million
+      // files it takes twenty seconds, and the changed folder is one read.
+      mockState.rootPath = '/p';
+      mockFileStatuses = [];
+      mockFileTree = [{ path: '/p/src', name: 'src', isDirectory: true, children: [] }];
+      mockReadDirectory.mockResolvedValue([
+        { name: 'a.ts', path: '/p/src/a.ts', isDirectory: false },
+      ]);
+      mockListAllFiles.mockImplementation(() => new Promise(() => {}));
+
+      const { result } = renderHook(() => useIDEHandlers(mockState));
+      await result.current.handleRefreshDirs(['/p/src']);
+
+      expect(mockState.setDirectoryChildren).toHaveBeenCalledWith('/p/src', [
+        expect.objectContaining({ path: '/p/src/a.ts' }),
+      ]);
+    }, 1000);
+
+    describe('how often the project file list is rebuilt', () => {
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+        mockState.rootPath = '/p';
+        mockFileStatuses = [];
+        mockFileTree = [];
+        mockReadDirectory.mockResolvedValue([]);
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+        vi.mocked(mockState.setAllFiles).mockReset();
+      });
+
+      /** A walk that ends after `costMs` and returns `files`. */
+      const walkTaking = (costMs: number, files: string[]) =>
+        mockListAllFiles.mockImplementationOnce(
+          () => new Promise((resolve) => setTimeout(() => resolve(files), costMs))
+        );
+
+      it('rests after a walk in proportion to what the walk cost', async () => {
+        walkTaking(100, ['/p/a.ts']);
+        const { result } = renderHook(() => useIDEHandlers(mockState));
+        await result.current.handleRefreshDirs(['/p/src']);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(mockState.setAllFiles).toHaveBeenCalledWith(['/p/a.ts']);
+
+        await result.current.handleRefreshDirs(['/p/src']);
+        await result.current.handleRefreshDirs(['/p/docs']);
+        await vi.advanceTimersByTimeAsync(899);
+        expect(mockListAllFiles).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(1);
+        expect(mockListAllFiles).toHaveBeenCalledTimes(2);
+      });
+
+      it('owes a newly opened project nothing for the last project', async () => {
+        walkTaking(20_000, []);
+        const { result } = renderHook(() => useIDEHandlers(mockState));
+        await result.current.handleRefreshDirs(['/p/src']);
+        await vi.advanceTimersByTimeAsync(20_000);
+
+        mockState.rootPath = '/q';
+        await result.current.handleRefreshDirs(['/q/src']);
+        expect(mockListAllFiles).toHaveBeenLastCalledWith('/q');
+        expect(mockListAllFiles).toHaveBeenCalledTimes(2);
+      });
+
+      it('re-checks goal evidence once a different list has landed', async () => {
+        // `file_exists` reads the list, and the list now lands after the
+        // sweep the file events themselves trigger.
+        vi.mocked(mockState.setAllFiles).mockImplementation((files: string[]) => {
+          mockAllFilePaths = files;
+        });
+        walkTaking(100, ['/p/report.md']);
+        const { result } = renderHook(() => useIDEHandlers(mockState));
+        await result.current.handleRefreshDirs(['/p']);
+        expect(mockRecheckEvidence).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(100);
+        expect(mockRecheckEvidence).toHaveBeenCalledTimes(1);
+      });
+
+      it('leaves goal evidence alone when the list did not change', async () => {
+        walkTaking(100, []);
+        const { result } = renderHook(() => useIDEHandlers(mockState));
+        await result.current.handleRefreshDirs(['/p']);
+        await vi.advanceTimersByTimeAsync(100);
+
+        expect(mockState.setAllFiles).toHaveBeenCalled();
+        expect(mockRecheckEvidence).not.toHaveBeenCalled();
+      });
     });
 
     it('refreshes them once for a burst of changed directories', async () => {

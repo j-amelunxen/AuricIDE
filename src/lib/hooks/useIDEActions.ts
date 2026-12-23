@@ -6,6 +6,7 @@ import { useEffect, useRef, useCallback, useState } from 'react';
 import { useStore } from '@/lib/store';
 import { loadProjectData } from '@/lib/store/projectSession';
 import { getProjectFilesInfo } from '@/lib/tauri/fs';
+import { recheckEvidenceAfterFileChange } from '@/lib/evidence/recheckAfterFileChange';
 import { readProjectLinkEntries } from '@/lib/hooks/ide/projectLinkIndex';
 import { listProviders } from '@/lib/tauri/providers';
 import { filterProviders } from '@/lib/config/providerPolicy';
@@ -213,20 +214,7 @@ export function useIDEActions(state: IDEState, handlers: ReturnType<typeof useID
         const s = useStore.getState();
         if (s.rootPath) loadProjectData(s, s.rootPath, 'refresh');
       },
-      onEvidenceChange: () => {
-        // Lazy: the engine itself skips goals without machine predicates,
-        // so a quiet project costs nothing here.
-        const s = useStore.getState();
-        if (s.goalStationsDraft.length === 0) return;
-        void import('@/lib/evidence/engine').then((m) => {
-          // Judged stations wait for an agent to finish (below); asking the
-          // judge again on every burst of saves costs a model call each time.
-          void m.checkFrontStations(undefined, { skipJudged: true });
-          // An out-of-band MCP agent may have claimed a station done; judge it.
-          // Each claim is judged once, so repeating this per burst is cheap.
-          void m.checkClaimedStations();
-        });
-      },
+      onEvidenceChange: recheckEvidenceAfterFileChange,
     });
   }, []);
 
