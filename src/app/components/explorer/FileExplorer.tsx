@@ -414,7 +414,7 @@ export function FileExplorer({
           <AuricIcon aria-hidden="true" name="add_box" className="text-[16px]" />
         </button>
         <button
-          onClick={onRefresh}
+          onClick={() => onRefresh?.()}
           className="p-1 text-foreground-muted hover:text-foreground transition-colors"
           title="Refresh"
           aria-label="Refresh"

@@ -148,6 +148,24 @@ describe('FileExplorer', () => {
     expect(screen.getByRole('button', { name: 'Refresh' })).toBeInTheDocument();
   });
 
+  // The click event is not a directory: a handler with an optional `dir`
+  // parameter would send it to the backend as the path to list.
+  it('calls onRefresh without the click event', () => {
+    const onRefresh = vi.fn();
+    render(
+      <FileExplorer
+        tree={mockTree}
+        selectedPath={null}
+        onSelectFile={() => {}}
+        onToggleDir={() => {}}
+        onRefresh={onRefresh}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    expect(onRefresh).toHaveBeenCalledWith();
+  });
+
   it('calls onNewFolder when the New Folder button is clicked', () => {
     const onNewFolder = vi.fn();
     render(
