@@ -180,7 +180,10 @@ pub async fn list_all_files(root_path: String) -> Result<Vec<String>, String> {
 /// `fileExists` evidence, broken-link detection and wikilink completion, so
 /// it deliberately keeps build output and reports (`coverage/`, `.next/`, …):
 /// a station waiting for `coverage/lcov.info` must be able to see it. Only
-/// VCS internals, dependency trees and the app's own `.auric` stay out.
+/// VCS internals, dependency trees, tool caches and the app's own `.auric`
+/// stay out (`FILE_LIST_PRUNED_DIRS`): nobody opens or links a file in
+/// `.venv` or `__pycache__`, and in a folder of many checkouts they are a
+/// quarter of all files.
 pub fn list_all_files_impl(root: &Path) -> Result<Vec<String>, String> {
     let entries: Vec<String> = WalkDir::new(root)
         .into_iter()

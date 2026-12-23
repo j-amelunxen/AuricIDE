@@ -522,6 +522,11 @@ fn the_file_index_keeps_build_output_that_evidence_can_point_at() {
         "node_modules/p/index.js",
         ".auric/project.db",
         ".git/HEAD",
+        ".venv/lib/python3.12/site-packages/p/a.py",
+        ".pnpm-store/v3/files/00/abc",
+        "pkg/__pycache__/a.cpython-312.pyc",
+        ".mypy_cache/3.12/a.data.json",
+        ".ruff_cache/0.6.0/1",
     ] {
         let file = root.join(path);
         fs::create_dir_all(file.parent().unwrap()).unwrap();

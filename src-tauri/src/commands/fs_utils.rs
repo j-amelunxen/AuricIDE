@@ -232,9 +232,27 @@ pub fn copy_dir_recursive(src: &Path, dest: &Path) -> std::io::Result<()> {
 }
 
 /// Folders the project file list (and the MCP station checks that must see the
-/// same files, `src/mcp/stationEvidence.ts`) never walk into.
-pub const FILE_LIST_PRUNED_DIRS: [&str; 4] =
-    [".git", "node_modules", "target", crate::database::AURIC_DIR];
+/// same files, `src/mcp/stationEvidence.ts`) never walk into: VCS internals,
+/// the app's own folder, dependency trees and tool caches. Build output and
+/// reports (`coverage`, `dist`, `.next`) are not here on purpose, see
+/// `list_all_files_impl`.
+pub const FILE_LIST_PRUNED_DIRS: [&str; 15] = [
+    ".git",
+    "node_modules",
+    "target",
+    crate::database::AURIC_DIR,
+    ".venv",
+    "venv",
+    ".pnpm-store",
+    "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".turbo",
+    ".gradle",
+    ".parcel-cache",
+    ".cache",
+];
 
 pub fn is_file_list_pruned_dir(name: &str) -> bool {
     FILE_LIST_PRUNED_DIRS.contains(&name)

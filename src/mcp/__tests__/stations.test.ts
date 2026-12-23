@@ -265,6 +265,8 @@ describe('mark_station_done on a station with a machine predicate', () => {
   it("does not count files the IDE's own file list leaves out", async () => {
     touch('node_modules/pkg/plan.md');
     touch('.auric/plan.md');
+    touch('.venv/lib/site-packages/pkg/plan.md');
+    touch('src/__pycache__/plan.md');
     const s = fileStation('plan.md');
 
     await expect(markStationDone(db, s.id, 'wrote it', root)).rejects.toThrow(/does not exist/);

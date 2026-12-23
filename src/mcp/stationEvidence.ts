@@ -29,6 +29,17 @@ export const PRUNED_DIRS: ReadonlySet<string> = new Set([
   'node_modules',
   'target',
   '.auric',
+  '.venv',
+  'venv',
+  '.pnpm-store',
+  '__pycache__',
+  '.pytest_cache',
+  '.mypy_cache',
+  '.ruff_cache',
+  '.turbo',
+  '.gradle',
+  '.parcel-cache',
+  '.cache',
 ]);
 
 /** True as soon as one file under `root` matches `glob`. Paths are absolute,

@@ -44,7 +44,23 @@
     "pushover": "pushover_settings"
   },
   "mcpServerName": "auric-pm",
-  "fileListPrunedDirs": [".git", "node_modules", "target", ".auric"],
+  "fileListPrunedDirs": [
+    ".git",
+    "node_modules",
+    "target",
+    ".auric",
+    ".venv",
+    "venv",
+    ".pnpm-store",
+    "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".turbo",
+    ".gradle",
+    ".parcel-cache",
+    ".cache"
+  ],
   "mcpScheduleIdPrefix": "mcp-",
   "launchGrantLimits": {
     "maxConcurrent": 5,
