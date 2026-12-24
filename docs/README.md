@@ -122,6 +122,7 @@ flowchart TD
 - [Developer Guides](./development/README.md) — Task-specific implementation rules, invariants, commands, and verification recipes.
 - [Architecture Overview](./architecture.md) — Single-screen system diagram and key technological boundaries.
 - [Semantic Markdown & NLP Highlighting](./semantic-markdown-highlighting.md) — Multi-layer CodeMirror 6 highlighting architecture.
+- [Code Navigation and Auric Atlas](./development/code-navigation.md) — Declarations and usages across five languages, the code index, and the symbol map.
 - [Overlay, Dialog, and Work IA](./actionplan-overlay-flows.md) — Single overlay stack, Work tab unification, and dialog flows.
 
 ### Core Modules (`docs/spec/modules/`)

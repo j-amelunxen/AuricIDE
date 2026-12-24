@@ -33,14 +33,19 @@ The last section compares link and MCP.
 ## 1. Tauri IPC (frontend ↔ Rust)
 
 - **Direction:** webview calls Rust with `invoke(cmd, args)`; Rust pushes events.
-- **Defined in:** `src-tauri/src/lib.rs:333` (one `generate_handler![…]` with 228
+- **Defined in:** `src-tauri/src/lib.rs` (one `generate_handler![…]` with 233
   commands, one per `#[tauri::command]` attribute in the tree; none is a helper or
-  test-only). Implementations: `commands/` (fs 17, db 26, app 42, agent 13, inbox 11,
+  test-only). Implementations: `commands/` (fs 17, db 23, app 1, agent 12, inbox 11,
   terminal 3, watcher 2), `git/commands.rs` (45; `diff_files` compares two files
-  read-only, outside any repo, in `git/file_compare.rs`), `recent_projects/commands.rs` (9),
+  read-only, outside any repo, in `git/file_compare.rs`), `notifications/` (14),
+  `recent_projects/` (9), `code_index/` (7, see below), `schedules/` (6),
   `supervisor/` (15 incl. managers), `supervisor_link/` (6), `video_import/` (5),
-  `webview_prefs.rs`, `app_config.rs`, `agent_window.rs`, `usage_limits/`, `cc_usage/`,
-  `agent_usage/`, `external_agents/`, `capability_tokens/`, `ui_watchdog.rs`, `clipboard.rs`, `machine/`, `formatter/`, `menu_bar.rs`.
+  `excalidraw/` (5), and smaller modules (`mcp/`, `agent_log/`, `providers/`,
+  `webview_prefs.rs`, `app_config.rs`, `agent_window.rs`, `crashlog/`, …).
+- **Code navigation:** `code_languages`, `code_occurrences`, `code_declarations`,
+  `code_usages`, `code_atlas`, `code_index_open`, `code_index_status`. Examples in
+  `src/lib/codeNavigation/contract.fixtures.json`; shapes in the
+  [code navigation guide](../development/code-navigation.md#commands-and-event).
 - **Frontend side:** wrappers in `src/lib/tauri/*.ts` over one helper, `invoke.ts`
   (lazy import, throws `Tauri IPC is unavailable (<cmd>)` instead of calling undefined).
 - **Who may call:** capability files `src-tauri/capabilities/default.json` (window
@@ -55,6 +60,7 @@ The last section compares link and MCP.
   `agent-window-state`, `agent-window:hello` (from the agent window), `menu:command`,
   `menu:close-tab`, `ui-ping`, `notifications-changed`, `usage-limits-changed`,
   `supervisor-children-adopted`, `external-agents-changed`, `menu-bar-launch`, `video-import-setup-progress`,
+  `code-index-status` (code index scan progress),
   `control-request` and `agent-input-sent` (control bridge, fixture
   `agentControl.fixtures.json` → `events`).
 - **Stability:** internal. Rules that must hold across the seam are in the
@@ -253,6 +259,7 @@ configuration, not a method.
 | `~/.auric/supervisors/<start time>/`                                                      | Rust `supervisor/runs.rs`                           | run folders of supervisors (their file tools reach only this folder), `INSTRUCTIONS.md` and `knowledge/` for managers                                                                                                                                                                                                                                                                                                                                                                                                                                                          | opener capability allows opening them                                 |
 | `.commit-guard.json` (repo root)                                                          | the commit scan (`commit` skill, outside this repo) | `{ "audience": "shared" }` in this repo: scan treats the repo as public                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | not read by AuricIDE code                                             |
 | `docs/**/*.scene.json`                                                                    | humans, `scene.draw` jobs                           | 3D architecture scenes, `@archscene/core` format v1; discovered through the `scene` document type                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | link clients                                                          |
+| `<project>/.auric/code-index.db`                                                          | code index (backend)                                | SQLite cache of declarations, imports and used names; rebuilt when missing, damaged or of another schema version                                                                                                                                                                                                                                                                                                                                                                                                                                                               | the IDE only                                                          |
 | Fixture files `src/lib/**/*.fixtures.json`                                                | both halves                                         | the contract of every twin (section 4 of README)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Rust tests via `include_str!`                                         |
 | `docs/automation-surface.md`                                                              | generated by script                                 | menu automation list; `automation-surface:check` fails when stale                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | UI automation                                                         |
 | `verification/contracts/*.json(l)`                                                        | verification                                        | goal-satisfaction, launch-gate, provider-policy contracts shared with the Lean model                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | tests                                                                 |
@@ -263,7 +270,7 @@ in the project's `.auric/`.
 ## 7. Native menu automation
 
 `docs/automation-surface.md` (generated by `scripts/generate-automation-surface.mjs`)
-lists 46 menu commands with path, command id, shortcut and whether a project is needed.
+lists 49 menu commands with path, command id, shortcut and whether a project is needed.
 They are real `AXMenuItem`s, addressable with `axbridge menu com.auricide.ide "Agent >
 Start Agent"`. The window title mirrors the "needs attention" count, e.g. `(2) AuricIDE`.
 `menu:command` is the event the frontend reacts to (`menu.rs`, `menu_bar.rs`). The

@@ -15,18 +15,18 @@
       "metrics": [
         {
           "label": "handler entries",
-          "value": "195"
+          "value": "233"
         },
         {
           "label": "modules declared",
-          "value": "40"
+          "value": "55"
         }
       ],
       "position": [0, 0, 0]
     },
     {
       "id": "appCmds",
-      "label": "app_commands.rs",
+      "label": "app + module commands",
       "preset": "rings",
       "group": "commands",
       "level": 1,
@@ -34,7 +34,7 @@
       "metrics": [
         {
           "label": "commands",
-          "value": "42"
+          "value": "165"
         }
       ],
       "position": [2.15, -5.7, 0]
@@ -49,7 +49,7 @@
       "metrics": [
         {
           "label": "commands",
-          "value": "26"
+          "value": "23"
         }
       ],
       "position": [-2.15, -5.7, 0]
@@ -64,7 +64,7 @@
       "metrics": [
         {
           "label": "commands",
-          "value": "16"
+          "value": "15"
         }
       ],
       "position": [-6.25, -5.7, 0]
@@ -101,7 +101,7 @@
           "value": "13"
         }
       ],
-      "position": [-9.1, -11.3, 0]
+      "position": [-11.1, -11.3, 0]
     },
     {
       "id": "providers",
@@ -116,7 +116,7 @@
           "value": "6"
         }
       ],
-      "position": [-13.6, -11.3, 0]
+      "position": [-15.6, -11.3, 0]
     },
     {
       "id": "mcpRs",
@@ -131,7 +131,7 @@
           "value": "1765"
         }
       ],
-      "position": [-4.7, -11.3, 0]
+      "position": [-6.7, -11.3, 0]
     },
     {
       "id": "missions",
@@ -146,7 +146,7 @@
           "value": "4"
         }
       ],
-      "position": [-0.8, -11.3, 0]
+      "position": [-2.8, -11.3, 0]
     },
     {
       "id": "llmInt",
@@ -161,7 +161,7 @@
           "value": "3"
         }
       ],
-      "position": [13.6, -11.3, 0]
+      "position": [15.6, -11.3, 0]
     },
     {
       "id": "delivery",
@@ -176,7 +176,7 @@
           "value": "6"
         }
       ],
-      "position": [9.8, -11.3, 0]
+      "position": [11.8, -11.3, 0]
     },
     {
       "id": "appConfig",
@@ -194,7 +194,7 @@
       "group": "services",
       "level": 2,
       "weight": 0.4,
-      "position": [3, -11.3, 0]
+      "position": [1, -11.3, 0]
     },
     {
       "id": "agents",
@@ -213,6 +213,21 @@
       "level": 3,
       "weight": 0.3,
       "position": [-1.6, -16.7, 0]
+    },
+    {
+      "id": "codeIndex",
+      "label": "code_index/ (navigation)",
+      "preset": "rings",
+      "group": "services",
+      "level": 2,
+      "weight": 0.5,
+      "metrics": [
+        {
+          "label": "commands",
+          "value": "7"
+        }
+      ],
+      "position": [4.9, -11.3, 0]
     }
   ],
   "edges": [
@@ -383,6 +398,24 @@
       "to": "notify",
       "kind": "calls",
       "label": "schedules"
+    },
+    {
+      "from": "lib",
+      "to": "codeIndex",
+      "kind": "calls",
+      "label": "registers"
+    },
+    {
+      "from": "otherCmds",
+      "to": "codeIndex",
+      "kind": "calls",
+      "label": "file changes"
+    },
+    {
+      "from": "codeIndex",
+      "to": "database",
+      "kind": "dependency",
+      "label": ".auric folder"
     }
   ],
   "tour": ["lib", "appCmds", "dbCmds", "database", "providers", "mcpRs", "llmInt", "shellUtils"],

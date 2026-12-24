@@ -9,6 +9,7 @@ Commands and source paths in these guides are relative to the repository root.
 | Development and verification | [Commands, test environments, commit checks and architecture maintenance](workflow.md)                 |
 | Configuration and builds     | [Application/project settings, credentials, provider policy and dev/installed state](configuration.md) |
 | Frontend                     | [Zustand, IPC, UI composition, CodeMirror, formatting and explorer](frontend.md)                       |
+| Code navigation              | [Declarations, usages, the code index, Auric Atlas and adding a language](code-navigation.md)          |
 | Goals and requirements       | [Conductor, dependencies, satisfaction gates and requirement lifecycle](goals.md)                      |
 | Agent fleet                  | [Attention, detached terminal windows and console feed](agent-fleet.md)                                |
 | Agent control                | [Control socket, Supervisor Link, jobs and external agents](agent-control.md)                          |

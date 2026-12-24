@@ -12,6 +12,7 @@ AuricIDE is a desktop application running on macOS. The Tauri Backend Core provi
 - **PTY Terminal Shells**: Interactive terminal sessions (`portable-pty`) for developer shells.
 - **SQLite Database Layer**: Embedded database schema migrations, transactions, and PM storage (`.auric/project.db`).
 - **File System Watching**: Native recursive change detection with debounced event emissions.
+- **Code Navigation**: Declarations, usages and the symbol map, over a per-project index (`.auric/code-index.db`).
 - **Workspace Services**: Project discovery, icon ranking, skill discovery, and crash reporting.
 
 ---
@@ -43,6 +44,10 @@ AuricIDE is a desktop application running on macOS. The Tauri Backend Core provi
 - **Project Database**:
   - `init_project_db(path: String) -> Result<(), String>`: Opens `<project>/.auric/project.db` and runs schema migrations.
   - `close_project_db(path: String) -> Result<(), String>`: Flushes SQLite WAL and closes open connection.
+- **Code Navigation** ([guide](../../development/code-navigation.md)):
+  - `code_languages()`, `code_occurrences(path, text, offset)`: in-file answers.
+  - `code_declarations`, `code_usages`, `code_atlas` (`project_root, path, text, offset`): answers across the project.
+  - `code_index_open(project_root)`, `code_index_status(project_root)`: background scan; progress as `code-index-status` events.
 - **File System Watching**:
   - `watch_directory(path: String) -> Result<(), String>`: Attaches `notify` watcher; collects a burst of disk mutations for 150 ms and emits it as one `file-events` batch (`{path, kind, exists}` per path).
   - `read_directory(path: String) -> Result<Vec<FileEntry>, String>`: Lists directory entries leveraging `recent_creations` caching.
@@ -87,6 +92,7 @@ AuricIDE is a desktop application running on macOS. The Tauri Backend Core provi
 - `src-tauri/src/lib.rs` — Main Tauri command registration and event loop.
 - `src-tauri/src/database.rs` — SQLite connection lifecycle, migrations, and CRUD implementations.
 - `src-tauri/src/recent_projects.rs` — Recents, pinned projects, and skills storage.
+- `src-tauri/src/code_index/` — Code navigation: parsing, project index, commands.
 - `src-tauri/src/recent_creations.rs` — Directory birth-time tracking cache.
 - `src-tauri/src/project_icons.rs` & `project_skills.rs` — Project icon heuristics and skill discovery.
 - `src-tauri/src/crashlog.rs` — Rust panic hook and diagnostic logging.

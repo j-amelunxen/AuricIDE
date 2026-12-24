@@ -72,6 +72,7 @@ The agent panel is built so you don't have to poll cards: one attention model (`
 
 - CodeMirror 6: Markdown-first, remark-lint, JSON/XML/YAML diagnostics
 - NLP highlighting aimed at actionable/factual bits (not rainbow POS tagging)
+- Code navigation for TypeScript, JavaScript, Python, Rust and Go: occurrence marks, Go to Declaration, Find Usages, and Auric Atlas, a map of the files that declare, use and mention a symbol
 - WikiLinks, Mermaid widgets (round-trip), mindmaps, Excalidraw embed
 - Workflow canvas stored as plain Markdown (`## Node:` …); also Obsidian `.canvas`
 - ASCII box-drawing repair for mangled AI diagrams
@@ -113,7 +114,7 @@ The agent panel is built so you don't have to poll cards: one attention model (`
 - Node.js ≥ 20.9 (Next 16 rejects 20.0–20.8)
 - pnpm 11.21.0 — pinned via `packageManager`; run `corepack enable` once and the
   right version is used automatically. The lockfile is v9 and pnpm 8 cannot read it.
-- Rust ≥ 1.77.2
+- Rust ≥ 1.90
 - [Tauri system deps](https://v2.tauri.app/start/prerequisites/) for your OS
 
 `./check_env.sh` verifies all three versions, not just that the tools exist.

@@ -14,7 +14,7 @@
       "metrics": [
         {
           "label": "non-test files in src/app",
-          "value": "449"
+          "value": "459"
         }
       ],
       "detail": "./ui.scene.json",
@@ -42,7 +42,7 @@
       "metrics": [
         {
           "label": "slice creators",
-          "value": "37"
+          "value": "35"
         }
       ],
       "detail": "./store.scene.json",
@@ -68,7 +68,7 @@
       "metrics": [
         {
           "label": "wrapper files",
-          "value": "55"
+          "value": "59"
         }
       ],
       "position": [0.05, -5.5, 0]
@@ -84,7 +84,7 @@
       "metrics": [
         {
           "label": "tauri commands",
-          "value": "about 220"
+          "value": "233"
         }
       ],
       "detail": "./backend.scene.json",
@@ -99,7 +99,7 @@
       "weight": 0.9,
       "accent": true,
       "detail": "./agents.scene.json",
-      "position": [-2.4, -17.1, 0]
+      "position": [-0.5, -17.1, 0]
     },
     {
       "id": "controlSocket",
@@ -109,7 +109,7 @@
       "level": 3,
       "weight": 0.6,
       "detail": "./control-socket.scene.json",
-      "position": [2.1, -17.1, 0]
+      "position": [4, -17.1, 0]
     },
     {
       "id": "supervisorLink",
@@ -125,7 +125,7 @@
         }
       ],
       "detail": "./supervisor-link.scene.json",
-      "position": [6.4, -17.1, 0]
+      "position": [8.3, -17.1, 0]
     },
     {
       "id": "supervisor",
@@ -178,7 +178,7 @@
         }
       ],
       "detail": "./mcp.scene.json",
-      "position": [13.8, -17.1, 0]
+      "position": [15.7, -17.1, 0]
     },
     {
       "id": "git",
@@ -188,7 +188,7 @@
       "level": 3,
       "weight": 0.5,
       "detail": "./git.scene.json",
-      "position": [-13.8, -17.1, 0]
+      "position": [-15.7, -17.1, 0]
     },
     {
       "id": "notify",
@@ -198,7 +198,7 @@
       "level": 3,
       "weight": 0.5,
       "detail": "./notify.scene.json",
-      "position": [-9.8, -17.1, 0]
+      "position": [-11.7, -17.1, 0]
     },
     {
       "id": "usage",
@@ -255,6 +255,21 @@
       "level": 4,
       "weight": 0.6,
       "position": [15.95, -22.6, 0]
+    },
+    {
+      "id": "codeIndex",
+      "label": "Code navigation index",
+      "preset": "rings",
+      "group": "backend",
+      "level": 3,
+      "weight": 0.4,
+      "metrics": [
+        {
+          "label": "language entries",
+          "value": "8"
+        }
+      ],
+      "position": [-7.8, -17.1, 0]
     }
   ],
   "edges": [
@@ -505,6 +520,18 @@
       "to": "appData",
       "kind": "dataflow",
       "label": "capability-tokens.json"
+    },
+    {
+      "from": "commands",
+      "to": "codeIndex",
+      "kind": "calls",
+      "label": "code_*"
+    },
+    {
+      "from": "codeIndex",
+      "to": "projectDb",
+      "kind": "dataflow",
+      "label": "code-index.db"
     }
   ],
   "tour": [

@@ -5,7 +5,8 @@ copied from older docs. Where a number is given it was counted that day.
 
 The ownership sections and affected source counts below are updated on
 2026-11-11 on `refactor/untangle`. Other historical counts retain their original
-measurement date.
+measurement date. The frontend and command counts and the code index were counted
+on 2026-12-23.
 
 The overview scenes' Rust headline counts all `.rs` files under `src-tauri/src`,
 including tests. Agent-module counts refer to runtime source files. The labels
@@ -39,7 +40,7 @@ AuricIDE is a **Tauri v2 desktop app**. Three layers, one process tree:
 
 ```
 Next.js 16 / React 19 (src/app, src/lib)  ──invoke()/events──▶  Rust backend (src-tauri/src)
-        │  Zustand store (37 creators)                                │
+        │  Zustand store (35 creators)                                │
         │                                                             ├─ PTY children: agent CLIs, shells
         │                                                             ├─ SQLite: .auric/project.db + app-level *.db
         │                                                             ├─ git2: all git behaviour
@@ -75,21 +76,21 @@ TypeScript side; arrows mean "uses".
 
 ### 2.1 Frontend
 
-**UI shell** — `src/app/` (448 non-test TS/TSX files), `src/lib/editor`, `nlp`,
+**UI shell** — `src/app/` (459 non-test TS/TSX files), `src/lib/editor`, `codeNavigation`, `graph`, `nlp`,
 `terminal`, `explorer`, `work`, `ide`, `overlays`, `theme`.
 Purpose: IDE shell, CodeMirror editor and viewers, explorer, terminals, agent console,
 PM, git, canvas, settings. `src/app/page.tsx` splits into `useIDEState`,
 `useIDEHandlers`, `useIDEActions`. Uses: store, IPC wrappers.
 
-**State store** — `src/lib/store/` (36 `*Slice.ts` plus the overlay slice).
+**State store** — `src/lib/store/` (34 `*Slice.ts` plus the overlay slice).
 `types.ts` owns the authoritative `StoreState` intersection and derived get/set
 contracts. Every creator is typed against that complete state. `createStore.ts`
-composes all 37 creators in order; `index.ts` creates the application hook.
+composes all 35 creators in order; `index.ts` creates the application hook.
 Tests use the same factory through `testing.ts`, with explicit typed dependency
 overrides and fresh complete state. Exposed on `window.__AURIC_STORE__` for
 browser-mode QA. Uses: IPC wrappers. Used by: everything in the frontend.
 
-**IPC wrappers** — `src/lib/tauri/` (58 non-test files), one lazy `invoke.ts` helper.
+**IPC wrappers** — `src/lib/tauri/` (59 non-test files), one lazy `invoke.ts` helper.
 Purpose: the only place the frontend calls Rust (`invoke`) or listens to Rust events
 (`subscribe.ts`). Uses: Tauri JS API. Used by: store, UI.
 
@@ -193,7 +194,7 @@ Git, formatting, MCP, Node selection and video preflight use `machine` directly;
 video import no longer re-exports the machine resolver. These ownership changes
 preserve IPC names, file formats and existing fallback behavior.
 
-**Command layer** — `lib.rs` (registers 229 `#[tauri::command]` handlers in one
+**Command layer** — `lib.rs` (registers 233 `#[tauri::command]` handlers in one
 `generate_handler!`, which Tauri needs as a single list), each feature's own
 `commands.rs` (notifications, schedules, missions, mcp, llm, excalidraw, themes,
 crashlog, agent_log, providers), `commands/` (fs, db, agent, inbox, terminal,
@@ -201,6 +202,14 @@ watcher, the menu's command states),
 `database/` (SQLite schema, migrations, CRUD for epics, tickets, goals, requirements,
 reviews, goal dependencies). Purpose: IPC dispatch and persistence of the work model.
 Uses: nearly everything below. Not used by anything except Tauri.
+
+**Code navigation** — `code_index/` (tree-sitter parsing per language in `languages/`
+and `queries/`, a per-project SQLite cache `.auric/code-index.db`, commands `code_*`,
+event `code-index-status`), with `src/lib/codeNavigation`, the editor extension and
+Auric Atlas on the frontend. Purpose: declarations, usages and mentions of a symbol.
+Depends on: database (`.auric` folder) and the file-list skip rules in
+`commands/fs_utils`; `commands/watcher_commands` hands it the changed paths.
+See the [guide](../development/code-navigation.md).
 
 **Agent runtime** — `agents/` (21 non-test files: manager, session finish, PTY registry, exit log, PTY output buffer, awaiting-input
 detection, write sandbox, launch dir, run results, MCP guard), `agent_persistence.rs`,
@@ -383,6 +392,9 @@ at least 2 references or a structural role):
                                                                      excalidraw, llm ─▶ app_config
 ```
 
+`code_index` hangs off `lib.rs` and the file watcher; apart from the `.auric` folder
+helper and the skip rules it uses no other backend module.
+
 Reading rules:
 
 - **Everything outside lands in `agents`.** Both sockets, the MCP `--control` mode, the
@@ -405,7 +417,7 @@ fixture first**. From the code (all under `src/lib/**` unless noted):
 `providerPolicy`, `goalDependencies`, `goalsSync`, `goalReviewsSchema`,
 `supervisorPolicy`, `supervisorLink`, `supervisorManagers`, `agentControl`,
 `agentWindow`, `awaitingInput`, `externalAgents`, `capabilityTokens`,
-`scheduleDedupeKey`, `attachmentKinds`, `ignoredRepos`, `extraMcpName`,
+`scheduleDedupeKey`, `attachmentKinds`, `codeNavigation/contract`, `ignoredRepos`, `extraMcpName`,
 `videoImportSettings`, `auricEnv`, `backendNames`, `taskTitle` (each `<name>.fixtures.json`)
 and `src/mcp/dbSchemas.fixtures.json`. `gitGraph` and `goalReviewDecision`
 are read by TypeScript only (the graph layout, and the review decision checked against `decide.py`).

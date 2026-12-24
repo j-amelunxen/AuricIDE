@@ -60,7 +60,7 @@
       "metrics": [
         {
           "label": "source files",
-          "value": "53"
+          "value": "60"
         }
       ],
       "position": [2.25, -5.6, 0]
@@ -75,7 +75,7 @@
       "metrics": [
         {
           "label": "source files",
-          "value": "37"
+          "value": "40"
         }
       ],
       "position": [-6, -11.3, 0]
@@ -90,10 +90,10 @@
       "metrics": [
         {
           "label": "source files",
-          "value": "33"
+          "value": "39"
         }
       ],
-      "position": [0, -16.7, 0]
+      "position": [-1.95, -16.7, 0]
     },
     {
       "id": "canvases",
@@ -214,6 +214,21 @@
       "weight": 0.2,
       "detail": "./conductor.scene.json",
       "position": [3.55, -21.6, 0]
+    },
+    {
+      "id": "atlas",
+      "label": "Auric Atlas panel",
+      "preset": "box",
+      "group": "editing",
+      "level": 3,
+      "weight": 0.3,
+      "metrics": [
+        {
+          "label": "source files",
+          "value": "3"
+        }
+      ],
+      "position": [1.95, -16.7, 0]
     }
   ],
   "edges": [
@@ -368,6 +383,23 @@
       "from": "viewers",
       "to": "store",
       "kind": "dependency"
+    },
+    {
+      "from": "viewers",
+      "to": "atlas",
+      "kind": "dependency"
+    },
+    {
+      "from": "atlas",
+      "to": "shell",
+      "kind": "dependency",
+      "label": "location list"
+    },
+    {
+      "from": "cmEditor",
+      "to": "ipc",
+      "kind": "dependency",
+      "label": "code_*"
     }
   ],
   "tour": ["page", "hooks", "shell", "viewers", "cmEditor", "agentsUi", "pmUi", "store"],

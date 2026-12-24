@@ -1,5 +1,8 @@
 # Symbol navigation in the code editor
 
+> Not built. Code navigation exists, on a different design (tree-sitter and a project index
+> instead of language servers); see [code navigation](development/code-navigation.md).
+
 This proposal covers the code navigation requests from the live review. The examples below use
 Python, but the same editor actions should work in Rust, C, C++, TypeScript and JavaScript when the
 workspace has a language server that can resolve the symbol.

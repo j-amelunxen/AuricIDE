@@ -14,7 +14,7 @@
       "metrics": [
         {
           "label": "files in src/app",
-          "value": "449"
+          "value": "459"
         }
       ],
       "position": [-3.55, 0, 0],
@@ -42,7 +42,7 @@
       "metrics": [
         {
           "label": "slice creators",
-          "value": "37"
+          "value": "35"
         }
       ],
       "position": [-4.2, -5.5, 0],
@@ -68,7 +68,7 @@
       "metrics": [
         {
           "label": "wrapper files",
-          "value": "55"
+          "value": "59"
         }
       ],
       "position": [4.2, -5.5, 0]
@@ -84,7 +84,7 @@
       "metrics": [
         {
           "label": "Rust files incl. tests",
-          "value": "298"
+          "value": "373"
         }
       ],
       "position": [3.75, -11.2, 0],
@@ -104,7 +104,7 @@
           "value": "21"
         }
       ],
-      "position": [-8.9, -17.1, 0],
+      "position": [-10.8, -17.1, 0],
       "detail": "./agents.scene.json"
     },
     {
@@ -120,7 +120,7 @@
           "value": "13"
         }
       ],
-      "position": [-13.4, -17.1, 0],
+      "position": [-15.3, -17.1, 0],
       "detail": "./control-socket.scene.json"
     },
     {
@@ -155,7 +155,7 @@
       "group": "backend",
       "level": 3,
       "weight": 0.5,
-      "position": [-1.5, -17.1, 0],
+      "position": [-3.4, -17.1, 0],
       "detail": "./notify.scene.json"
     },
     {
@@ -171,7 +171,7 @@
           "value": "17"
         }
       ],
-      "position": [2.5, -17.1, 0],
+      "position": [0.6, -17.1, 0],
       "detail": "./git.scene.json"
     },
     {
@@ -191,7 +191,7 @@
       "group": "backend",
       "level": 3,
       "weight": 0.3,
-      "position": [6.3, -17.1, 0]
+      "position": [4.4, -17.1, 0]
     },
     {
       "id": "mcp",
@@ -206,7 +206,7 @@
           "value": "26"
         }
       ],
-      "position": [13.4, -17.1, 0],
+      "position": [15.3, -17.1, 0],
       "detail": "./mcp.scene.json"
     },
     {
@@ -253,6 +253,21 @@
       "level": 6,
       "weight": 0.2,
       "position": [1.75, -33.1, 0]
+    },
+    {
+      "id": "codeIndex",
+      "label": "Code navigation index",
+      "preset": "rings",
+      "group": "backend",
+      "level": 3,
+      "weight": 0.4,
+      "metrics": [
+        {
+          "label": "language entries",
+          "value": "8"
+        }
+      ],
+      "position": [8.1, -17.1, 0]
     }
   ],
   "edges": [
@@ -432,6 +447,17 @@
       "from": "videoImport",
       "to": "machineTools",
       "kind": "calls"
+    },
+    {
+      "from": "backend",
+      "to": "codeIndex",
+      "kind": "calls"
+    },
+    {
+      "from": "codeIndex",
+      "to": "projectDb",
+      "kind": "dataflow",
+      "label": "code-index.db"
     }
   ],
   "annotations": [

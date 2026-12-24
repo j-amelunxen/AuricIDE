@@ -108,22 +108,72 @@ remain in `lib/store`; the model does not load store initialization or IPC.
 `src/lib/editor/setup.ts` assembles the editor state. Each feature is a separate extension:
 
 - `auricTheme` / `auricHighlightStyle` – theme styling and Markdown token colours
+- `getLanguageExtension` – syntax highlighting by file extension (JSX in `.jsx`/`.tsx`, Go, …)
 - `nlpHighlightExtension` – synchronous marking of **actionable** spans: entities,
   keywords and prompt-framework labels. It never colours word classes; POS
   highlighting was deliberately removed. See [docs/semantic-markdown-highlighting.md](../semantic-markdown-highlighting.md).
 - `deepHighlightExtension` – async Transformers.js NER plus paragraph intent
   classification (`src/lib/nlp/`, not `src/lib/editor/`)
-- `mermaidWidgetExtension` – inline Mermaid diagrams with zoom, fit and scrolling
-- `markdownTableWidgetExtension` – rendered GFM tables
-- `renderedBlockWidget` – the one rule for both: away from the caret the rendering replaces its
-  source; **Edit**, a double-click or moving the caret in shows the source with the rendering below it
+- `mermaidWidgetExtension` / `markdownTableWidgetExtension` – rendered Mermaid diagrams
+  (zoom, fit, scrolling) and GFM tables, see [rendered blocks](#rendered-blocks-in-markdown)
 - `markdownLinkExtension` – Cmd/Ctrl-press on a relative Markdown link opens the destination in a tab
-- `modifierHoverTarget` – while Cmd/Ctrl is held, marks what a press under the pointer would open
+- `codeNavigationExtension` – occurrence marks, Cmd/Ctrl-press on a name, `F12`, `Shift-F12`,
+  `Alt-F7` and the Auric Atlas requests; see [code navigation](code-navigation.md)
 - `wikiLink broken/hover/completion extensions` – `[[WikiLink]]` completion, hover popups, and broken link markers
 - `markdownFoldExtension` – heading-based section folding
 - `createGitGutter` – per-line git status in gutter
 - `markdownLintExtension` / `jsonLintExtension` / `xmlLintExtension` / `yamlLintExtension` – real-time diagnostics
 - `renameHeadingExtension` / `findReferencesExtension` – markdown refactoring actions
+
+Shared helpers behind them:
+
+- `modifierPress` – what counts as a modifier press (on macOS only Cmd, because Ctrl with
+  the primary button is the context menu) and how a press is taken while an answer is fetched
+- `modifierHoverTarget` – while Cmd/Ctrl is held, marks what a press under the pointer would
+  open; one mark per kind of target, late answers allowed
+- `revealLocation` – selects and centres the place of a jump; the selection it makes does not
+  open the selection menu
+- `splitShare` – the width rules of the editor split
+
+`codeNavigationExtension` is filled in through a compartment once `code_languages` has listed
+the file types. It talks to the app through a `CodeNavigationHost`, provided by
+`components/editor/markdown/useEditorCodeNavigation`; `useAtlasMap` keeps the state of the map.
+
+### Jumps and the location list
+
+A jump (Find in Files, Go to Declaration, Find Usages, Auric Atlas) is **one pending event**.
+`openLocation` (`useIDEHandlers`) shows the tab and hands the place to `usePendingJump`. The
+newest jump replaces an older one, and it is dropped when another tab is shown. The editor
+makes it once it shows that file **with that file's text** (`contentPath`) and reports it with
+`onJumpDone`, so it never runs twice. The same `contentPath` check keeps navigation from
+asking about the previous file's text while a new tab loads.
+
+Find in Files and the results dialog share `components/ide/LocationList` (rows grouped by
+file, keyboard selection) inside `SearchPaletteModal`, whose search field is a combobox that
+points at the selected row.
+
+### The editor split
+
+`components/editor/EditorSplit` puts one side pane next to the editor: the Markdown preview,
+or Auric Atlas beside a code file. The divider can be dragged (and moved by keyboard). The
+width is kept as a share of the split (`editorSplitShare`), starting at one half. The editor
+keeps at least 240 px; a side that would get less than 200 px is left out until there is room.
+
+### Rendered blocks in Markdown
+
+`renderedBlockWidget` holds the one rule for tables and diagrams: away from the caret the
+rendering **replaces** its source. **Edit**, a double-click, or moving the caret in (arrow keys
+included) shows the source with the rendering below it. While the mouse button is down no block
+opens or closes, so a drag selects the text under the pointer. A block that shares its first or
+last line with other text keeps its source. A rendering whose source is replaced as a whole is
+dropped. A link in a rendered table never navigates the window: a project file opens in a tab,
+a web address goes to the system browser.
+
+### Right-click
+
+The editor shows its own menu only in files that have the Blame toggle. There, the three
+navigation actions are added on top when the pointer is on a name. Everywhere else the event
+is not taken, so the system menu with Copy and Paste appears.
 
 Dynamic reconfigurations use CodeMirror `Compartment`s so the editor doesn't need to be recreated.
 

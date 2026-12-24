@@ -53,6 +53,7 @@ Unit/component tests live next to source as `*.test.ts` / `*.test.tsx`.
 | ------------------------------------------------------------------- | --------------------------------------------------------- |
 | Settings, credentials, provider policy, sandbox, shared preferences | [Configuration](docs/development/configuration.md)        |
 | Store, IPC, shell UI, editor, formatting, explorer                  | [Frontend](docs/development/frontend.md)                  |
+| Code navigation, code index, Auric Atlas                            | [Code navigation](docs/development/code-navigation.md)    |
 | Goals, tickets, requirements, conductor                             | [Goal workflow and invariants](docs/development/goals.md) |
 | Fleet, attention, detached terminals, console                       | [Agent fleet](docs/development/agent-fleet.md)            |
 | Control socket, Supervisor Link, jobs, external agents              | [Agent control](docs/development/agent-control.md)        |

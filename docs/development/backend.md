@@ -50,6 +50,7 @@ survives and a failed member keeps its card.
 
 | Module                    | File                                                                                                       | Responsibility                                                                                                                                                                                                                                                                    |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Code navigation           | `code_index/`                                                                                              | Declarations, usages and the Atlas with tree-sitter, over a per-project cache `.auric/code-index.db`; see [code navigation](code-navigation.md)                                                                                                                                   |
 | Commands                  | `lib.rs`, `commands/`                                                                                      | `lib.rs` registers `#[tauri::command]` handlers; a feature's commands live in its own `commands.rs` (notifications, schedules, missions, mcp, llm, excalidraw, themes, crashlog, agent_log, providers, …), `commands/` holds fs, db, agent, inbox, terminal, watcher and the menu |
 | Agents                    | `agents/`, `agent_persistence.rs`, `agent_log.rs`, `agent_window.rs`                                       | Spawn/kill AI agent processes, stream PTY output, persist run history (`agent_persistence.rs` and `agents/persistence.rs`), detached agent window                                                                                                                                 |
 | Supervisor & Control      | `supervisor/`, `supervisor_link/`, `control_socket/`                                                       | Supervisor policy, run folders & named managers; Supervisor Control API WebSocket (`supervisor-link.sock`); NDJSON `control.sock` and shared dispatcher                                                                                                                           |
@@ -76,6 +77,13 @@ survives and a failed member keeps its card.
 | Utilities                 | `utf8_stream.rs`, `ansi.rs`, `clipboard.rs`, `webview_prefs.rs`                                            | UTF-8 PTY chunk reassembly, ANSI stripping, clipboard image helpers, cross-origin webview preferences sync                                                                                                                                                                        |
 | External agents           | `external_agents/`, `control_socket/external_agents.rs`                                                    | Runs the IDE tracks without a process (`external-agents.json`); books them into `pm_agent_usage` and the task log. See [external agents](agent-control.md#external-agents-runs-the-ide-tracks-but-does-not-run)                                                                   |
 | Video import              | `video_import/` (`mod.rs`, `preflight.rs`, `failure.rs`)                                                   | Transcription and frame extraction; the dependency preflight and the rule that tool output never becomes an error message (see [machine tools](#depending-on-tools-that-come-from-the-machine))                                                                                   |
+
+The code navigation commands are in `code_index/commands.rs`: `code_languages`,
+`code_occurrences`, `code_declarations`, `code_usages`, `code_atlas`,
+`code_index_open` and `code_index_status`; the last two are backed by the
+`code-index-status` event. Parsing runs in `spawn_blocking`, the file watcher
+hands its batches to the index, and the minimum Rust version is 1.90. Shapes and
+rules: [code navigation](code-navigation.md).
 
 ## Depending on tools that come from the machine
 
