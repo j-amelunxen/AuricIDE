@@ -4,7 +4,10 @@ import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemir
 import { createRoot, type Root } from 'react-dom/client';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { useStore } from '@/lib/store';
+import { openExternalUrl } from '@/lib/tauri/opener';
 import { openMarkdownLink } from './markdownLinkExtension';
+import { changesOpenBlocks, renderedBlockDecoration, renderedBlocks } from './renderedBlockWidget';
 
 const tableRoots = new WeakMap<HTMLElement, Root>();
 const TABLE_CONTAINERS = new Set([
@@ -14,6 +17,16 @@ const TABLE_CONTAINERS = new Set([
   'OrderedList',
   'ListItem',
 ]);
+
+const isWebAddress = (href: string) => /^https?:\/\//i.test(href);
+
+function openInSystemBrowser(url: string): void {
+  openExternalUrl(url).catch((error: unknown) =>
+    useStore
+      .getState()
+      .showToast(error instanceof Error ? error.message : 'Could not open the link.', 'error')
+  );
+}
 
 class MarkdownTableWidget extends WidgetType {
   constructor(readonly source: string) {
@@ -44,8 +57,15 @@ class MarkdownTableWidget extends WidgetType {
               <a
                 href={href}
                 onClick={(event) => {
-                  if (href && openMarkdownLink(view.state, href)) event.preventDefault();
+                  // The window is the IDE, so the link is never followed in it: a
+                  // project file opens in a tab, a web address in the system browser.
+                  event.preventDefault();
+                  if (!href) return;
+                  if (isWebAddress(href)) openInSystemBrowser(href);
+                  else openMarkdownLink(view.state, href);
                 }}
+                // The middle button comes as auxclick and would follow the link too.
+                onAuxClick={(event) => event.preventDefault()}
               >
                 {children}
               </a>
@@ -84,11 +104,7 @@ function tableDecorations(state: EditorState): DecorationSet {
         .flatMap((row) => (row ? [state.sliceDoc(row.from, row.to)] : []))
         .join('\n');
       decorations.push(
-        Decoration.widget({
-          block: true,
-          side: 1,
-          widget: new MarkdownTableWidget(source),
-        }).range(node.to)
+        renderedBlockDecoration(state, node, new MarkdownTableWidget(source), 'Edit table source')
       );
       return false;
     },
@@ -96,11 +112,12 @@ function tableDecorations(state: EditorState): DecorationSet {
   return Decoration.set(decorations);
 }
 
-export const markdownTableWidgetExtension = StateField.define<DecorationSet>({
+const renderedTables = StateField.define<DecorationSet>({
   create: tableDecorations,
   update(decorations, transaction) {
     if (
       transaction.docChanged ||
+      changesOpenBlocks(transaction) ||
       syntaxTree(transaction.state) !== syntaxTree(transaction.startState)
     ) {
       return tableDecorations(transaction.state);
@@ -109,3 +126,5 @@ export const markdownTableWidgetExtension = StateField.define<DecorationSet>({
   },
   provide: (field) => EditorView.decorations.from(field),
 });
+
+export const markdownTableWidgetExtension = [renderedBlocks, renderedTables];

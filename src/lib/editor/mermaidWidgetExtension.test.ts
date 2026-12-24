@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
 import mermaid from 'mermaid';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
@@ -31,6 +31,108 @@ describe('mermaidWidgetExtension', () => {
     await vi.waitFor(() => expect(mermaid.render).toHaveBeenCalledTimes(1));
     expect(vi.mocked(mermaid.render).mock.calls[0][1]).toBe('graph TD\n  A-->B');
     view.destroy();
+  });
+
+  it('shows only the diagram until the caret enters the fence, also for a diagram that failed', async () => {
+    const fence = '```mermaid\ngraph TD\n  A-->B\n```';
+    const view = createView(`# Title\n\n${fence}\n\nAfter`);
+    const sourceShown = () =>
+      [...view.dom.querySelectorAll('.cm-line')].some((line) =>
+        line.textContent?.includes('graph TD')
+      );
+    const edit = () =>
+      view.dom.querySelector<HTMLButtonElement>('button[aria-label="Edit diagram source"]');
+
+    await vi.waitFor(() => expect(view.dom.querySelector('.cm-mermaid-widget')).not.toBeNull());
+    expect(sourceShown()).toBe(false);
+
+    edit()!.click();
+    expect(sourceShown()).toBe(true);
+    expect(view.dom.querySelector('.cm-mermaid-widget')).not.toBeNull();
+    expect(edit()).toBeNull();
+
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    expect(sourceShown()).toBe(false);
+    view.destroy();
+  });
+
+  describe('a drawn diagram whose text changes', () => {
+    const fence = '```mermaid\ngraph TD\n  A-->B\n```';
+    const doc = `# One\n\ntext\n\n${fence}\n\nend\n`;
+    const drawn = () => view.dom.querySelector('.cm-mermaid-widget');
+    let view: EditorView;
+
+    beforeEach(async () => {
+      view = createView(doc);
+      await vi.waitFor(() => expect(drawn()).not.toBeNull());
+    });
+    afterEach(() => view.destroy());
+
+    // What a tab switch does: the next file's text takes the place of all of this one's.
+    it.each([
+      ['a text that starts and ends with an empty line', '\n# Two\n\nsecond\n'],
+      ['a text without empty lines', '# Two'],
+      ['an empty text', ''],
+    ])('is dropped when the whole text is replaced by %s', (_name, next) => {
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: next } });
+
+      expect(view.state.doc.toString()).toBe(next);
+      expect(drawn()).toBeNull();
+    });
+
+    it('is dropped when everything is selected and pasted over', () => {
+      view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
+      view.dispatch(view.state.replaceSelection('\npasted\n'));
+
+      expect(view.state.doc.toString()).toBe('\npasted\n');
+      expect(drawn()).toBeNull();
+    });
+
+    it('is dropped when it was all of the text', async () => {
+      view.destroy();
+      view = createView(fence);
+      await vi.waitFor(() => expect(drawn()).not.toBeNull());
+
+      view.dispatch({ changes: { from: 0, to: fence.length, insert: '\nnext\n' } });
+
+      expect(view.state.doc.toString()).toBe('\nnext\n');
+      expect(drawn()).toBeNull();
+    });
+
+    it('is dropped when exactly its fence is replaced', () => {
+      const from = doc.indexOf(fence);
+      view.dispatch({ changes: { from, to: from + fence.length, insert: 'plain' } });
+
+      expect(drawn()).toBeNull();
+    });
+
+    it('stays, in its place, while its source is typed in or text before it changes', () => {
+      view.dispatch({ changes: { from: doc.indexOf('A-->B'), insert: 'X' } });
+      expect(drawn()).not.toBeNull();
+
+      view.dispatch({ changes: { from: 0, to: '# One'.length, insert: '# A longer title' } });
+      expect(drawn()).not.toBeNull();
+      const edit = view.dom.querySelector<HTMLButtonElement>(
+        'button[aria-label="Edit diagram source"]'
+      )!;
+      edit.click();
+      expect(view.state.doc.lineAt(view.state.selection.main.head).text).toBe('```mermaid');
+    });
+
+    it('keeps its source closed for two quick clicks on a zoom button', () => {
+      const sourceShown = () =>
+        [...view.dom.querySelectorAll('.cm-line')].some((line) =>
+          line.textContent?.includes('graph TD')
+        );
+      const twice = (target: Element) =>
+        target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+
+      twice(view.dom.querySelector('button[aria-label="Zoom in"]')!);
+      expect(sourceShown()).toBe(false);
+
+      twice(view.dom.querySelector('.cm-mermaid-viewport')!);
+      expect(sourceShown()).toBe(true);
+    });
   });
 
   it('does not dispatch onto a destroyed EditorView when render resolves after destroy', async () => {

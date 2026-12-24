@@ -1,31 +1,61 @@
-import {
-  Decoration,
-  DecorationSet,
-  EditorView,
-  ViewPlugin,
-  ViewUpdate,
-  WidgetType,
-} from '@codemirror/view';
-import { StateEffect, StateField } from '@codemirror/state';
+import { Decoration, EditorView, ViewPlugin, ViewUpdate, WidgetType } from '@codemirror/view';
+import { StateEffect, StateField, type ChangeDesc } from '@codemirror/state';
 import { extractMermaidBlocks } from './mermaidBlocks';
+import { openBlocksInput, renderedBlockDecoration, renderedBlocks } from './renderedBlockWidget';
 import { MIN_SCALE, MAX_SCALE } from '@/lib/mermaid/panZoom';
 const DEBOUNCE_MS = 300;
 
-const setMermaidDecorations = StateEffect.define<DecorationSet>();
+interface RenderedDiagram {
+  from: number;
+  to: number;
+  widget: MermaidWidget;
+}
 
-const mermaidDecorationField = StateField.define<DecorationSet>({
+const setRenderedDiagrams = StateEffect.define<RenderedDiagram[]>();
+
+function replacesAll(changes: ChangeDesc, { from, to }: RenderedDiagram): boolean {
+  let all = false;
+  changes.iterChangedRanges((changedFrom, changedTo) => {
+    if (changedFrom <= from && changedTo >= to) all = true;
+  });
+  return all;
+}
+
+const renderedDiagramsField = StateField.define<RenderedDiagram[]>({
   create() {
-    return Decoration.none;
+    return [];
   },
-  update(decos, tr) {
+  update(diagrams, tr) {
     for (const e of tr.effects) {
-      if (e.is(setMermaidDecorations)) {
+      if (e.is(setRenderedDiagrams)) {
         return e.value;
       }
     }
-    return decos.map(tr.changes);
+    if (!tr.docChanged) return diagrams;
+    return diagrams.flatMap((diagram) => {
+      // One change over the whole fence replaced the source this was drawn
+      // from: a tab switch, or a paste over everything. The drawing goes with it.
+      if (replacesAll(tr.changes, diagram)) return [];
+      return [
+        {
+          ...diagram,
+          from: tr.changes.mapPos(diagram.from, 1),
+          to: tr.changes.mapPos(diagram.to, -1),
+        },
+      ];
+    });
   },
-  provide: (f) => EditorView.decorations.from(f),
+  provide: (f) =>
+    EditorView.decorations.compute([f, openBlocksInput], (state) =>
+      Decoration.set(
+        state
+          .field(f)
+          .map((diagram) =>
+            renderedBlockDecoration(state, diagram, diagram.widget, 'Edit diagram source')
+          ),
+        true
+      )
+    ),
 });
 
 let idCounter = 0;
@@ -225,7 +255,7 @@ class MermaidWidgetPlugin {
         if (this.hasDecorations) {
           this.hasDecorations = false;
           this.view.dispatch({
-            effects: setMermaidDecorations.of(Decoration.none),
+            effects: setRenderedDiagrams.of([]),
           });
         }
         return;
@@ -239,7 +269,7 @@ class MermaidWidgetPlugin {
         if (this.hasDecorations) {
           this.hasDecorations = false;
           this.view.dispatch({
-            effects: setMermaidDecorations.of(Decoration.none),
+            effects: setRenderedDiagrams.of([]),
           });
         }
         return;
@@ -247,7 +277,7 @@ class MermaidWidgetPlugin {
 
       let needsUpdate = false;
 
-      const ranges: { pos: number; widget: ReturnType<typeof Decoration.widget> }[] = [];
+      const diagrams: RenderedDiagram[] = [];
 
       for (const block of blocks) {
         const code = block.code.trim();
@@ -278,12 +308,11 @@ class MermaidWidgetPlugin {
           return;
         }
 
-        const widget = Decoration.widget({
+        diagrams.push({
+          from: block.from,
+          to: block.to,
           widget: new MermaidWidget(cached.svg, cached.error),
-          block: true,
         });
-
-        ranges.push({ pos: block.to, widget });
       }
 
       if (this.destroyed) return;
@@ -292,13 +321,10 @@ class MermaidWidgetPlugin {
         return;
       }
 
-      ranges.sort((a, b) => a.pos - b.pos);
-      const decos = Decoration.set(ranges.map((r) => r.widget.range(r.pos)));
-
-      if (needsUpdate || ranges.length > 0) {
-        this.hasDecorations = ranges.length > 0;
+      if (needsUpdate || diagrams.length > 0) {
+        this.hasDecorations = diagrams.length > 0;
         this.view.dispatch({
-          effects: setMermaidDecorations.of(decos),
+          effects: setRenderedDiagrams.of(diagrams),
         });
       }
     } finally {
@@ -322,4 +348,4 @@ class MermaidWidgetPlugin {
 
 const mermaidWidgetPlugin = ViewPlugin.fromClass(MermaidWidgetPlugin);
 
-export const mermaidWidgetExtension = [mermaidDecorationField, mermaidWidgetPlugin];
+export const mermaidWidgetExtension = [renderedBlocks, renderedDiagramsField, mermaidWidgetPlugin];
