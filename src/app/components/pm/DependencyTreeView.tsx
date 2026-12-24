@@ -15,7 +15,6 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { useMemo, useEffect, useState, useCallback } from 'react';
-import dagre from '@dagrejs/dagre';
 import type { PmEpic, PmTicket, PmDependency } from '@/lib/pm/types';
 import { EpicNode, TicketNode } from './PmNodes';
 import { ContextMenu } from '../ui/ContextMenu';
@@ -23,6 +22,7 @@ import type { ContextMenuOption } from '../../../lib/ui/contextMenu';
 import { buildTicketStatusPriorityPowerOptions } from './ticketContextMenu';
 import { calculateHeat } from '@/lib/pm/heat';
 import { accentColor } from '@/lib/theme/accent';
+import { dagrePositions } from '@/lib/graph/dagreLayout';
 
 const nodeTypes = {
   epic: EpicNode,
@@ -44,35 +44,20 @@ const nodeHeight = 80; // Increased height for custom nodes
 function getLayoutedElements<T extends Node, U extends Edge>(
   nodes: T[],
   edges: U[],
-  direction = 'TB'
+  direction: 'TB' | 'LR' = 'TB'
 ) {
-  const dagreGraph = new dagre.graphlib.Graph();
-  dagreGraph.setDefaultEdgeLabel(() => ({}));
+  const positions = dagrePositions(
+    nodes.map(({ id }) => ({ id, width: nodeWidth, height: nodeHeight })),
+    edges,
+    { rankdir: direction }
+  );
 
-  dagreGraph.setGraph({ rankdir: direction });
-
-  nodes.forEach((node) => {
-    dagreGraph.setNode(node.id, { width: nodeWidth, height: nodeHeight });
-  });
-
-  edges.forEach((edge) => {
-    dagreGraph.setEdge(edge.source, edge.target);
-  });
-
-  dagre.layout(dagreGraph);
-
-  const layoutedNodes = nodes.map((node) => {
-    const nodeWithPosition = dagreGraph.node(node.id);
-    return {
-      ...node,
-      targetPosition: direction === 'LR' ? Position.Left : Position.Top,
-      sourcePosition: direction === 'LR' ? Position.Right : Position.Bottom,
-      position: {
-        x: nodeWithPosition.x - nodeWidth / 2,
-        y: nodeWithPosition.y - nodeHeight / 2,
-      },
-    };
-  });
+  const layoutedNodes = nodes.map((node) => ({
+    ...node,
+    targetPosition: direction === 'LR' ? Position.Left : Position.Top,
+    sourcePosition: direction === 'LR' ? Position.Right : Position.Bottom,
+    position: positions.get(node.id) ?? node.position,
+  }));
 
   return { nodes: layoutedNodes, edges };
 }

@@ -3,7 +3,7 @@
 import { memo, useMemo } from 'react';
 import { ReactFlow, Background, Handle, Position, MarkerType, type NodeProps } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import dagre from '@dagrejs/dagre';
+import { dagrePositions } from '@/lib/graph/dagreLayout';
 import type { PmGoal, PmGoalDependency } from '@/lib/goals/types';
 import {
   buildSubGoalPlanGraph,
@@ -112,15 +112,11 @@ function layoutGroups(
   groups: SubGoalPlanGroup[],
   edges: { id: string; source: string; target: string }[]
 ): Map<string, { x: number; y: number }> {
-  const graph = new dagre.graphlib.Graph();
-  graph.setDefaultEdgeLabel(() => ({}));
-  graph.setGraph({ rankdir: 'LR', nodesep: 16, ranksep: 72 });
-  for (const group of groups) {
-    graph.setNode(group.key, { width: NODE_WIDTH, height: nodeHeight(group) });
-  }
-  for (const edge of edges) graph.setEdge(edge.source, edge.target);
-  dagre.layout(graph);
-  return new Map(groups.map((group) => [group.key, graph.node(group.key)]));
+  return dagrePositions(
+    groups.map((group) => ({ id: group.key, width: NODE_WIDTH, height: nodeHeight(group) })),
+    edges,
+    { rankdir: 'LR', nodesep: 16, ranksep: 72 }
+  );
 }
 
 /**
@@ -144,15 +140,12 @@ export function SubGoalPlanGraph({
 
   const rfNodes = useMemo(
     () =>
-      groups.map((group) => {
-        const position = positions.get(group.key) ?? { x: 0, y: 0 };
-        return {
-          id: group.key,
-          type: 'subGoalPlan' as const,
-          position: { x: position.x - NODE_WIDTH / 2, y: position.y - nodeHeight(group) / 2 },
-          data: { group, onSelectGoal } satisfies SubGoalPlanNodeData,
-        };
-      }),
+      groups.map((group) => ({
+        id: group.key,
+        type: 'subGoalPlan' as const,
+        position: positions.get(group.key) ?? { x: 0, y: 0 },
+        data: { group, onSelectGoal } satisfies SubGoalPlanNodeData,
+      })),
     [groups, positions, onSelectGoal]
   );
 
