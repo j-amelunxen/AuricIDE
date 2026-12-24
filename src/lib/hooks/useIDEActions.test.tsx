@@ -33,6 +33,9 @@ vi.mock('@/lib/hooks/useFileWatcher', () => ({
   },
 }));
 
+const codeIndexFor = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/hooks/useCodeIndex', () => ({ useCodeIndex: codeIndexFor }));
+
 // The rest each own their own tests; here they only need to not touch a
 // backend that does not exist in this environment.
 vi.mock('@/lib/hooks/useAgentEvents', () => ({
@@ -233,6 +236,30 @@ describe('useIDEActions – the file watcher’s route to the tree refresh', () 
     } finally {
       useStore.setState({ rootPath: previous });
     }
+  });
+});
+
+describe('useIDEActions – the code index', () => {
+  it('is opened for the project the file watcher watches, and for none without one', () => {
+    codeIndexFor.mockClear();
+    renderHook(() => useIDEActions(state, handlers));
+    expect(codeIndexFor).toHaveBeenLastCalledWith(null);
+
+    const opened = {
+      ...state,
+      rootPath: '/p',
+      setLlmConfigured: vi.fn(),
+      setJudgeLlmConfigured: vi.fn(),
+      setJudgeLlmModel: vi.fn(),
+      setProjectFiles: vi.fn(),
+      setAllFiles: vi.fn(),
+      bulkUpdateFilesInIndex: vi.fn(),
+      initProjectDb: vi.fn(),
+      loadPmData: vi.fn(),
+      closeProjectDb: vi.fn(),
+    } as unknown as IDEState;
+    renderHook(() => useIDEActions(opened, handlers));
+    expect(codeIndexFor).toHaveBeenLastCalledWith('/p');
   });
 });
 

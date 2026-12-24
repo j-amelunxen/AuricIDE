@@ -14,6 +14,7 @@ vi.mock('@/app/components/explorer/RenameItemModal', () => ({ RenameItemModal: (
 vi.mock('@/app/components/ide/FileSearch', () => ({ FileSearch: () => null }));
 vi.mock('@/app/components/ide/FileSelector', () => ({ FileSelector: () => null }));
 vi.mock('@/app/components/ide/FindInFilesModal', () => ({ FindInFilesModal: () => null }));
+vi.mock('@/app/components/ide/SymbolResultsModal', () => ({ SymbolResultsModal: () => null }));
 vi.mock('@/app/components/ide/SettingsModal', () => ({ SettingsModal: () => null }));
 vi.mock('@/app/components/pm/ProjectManagerModal', () => ({ ProjectManagerModal: () => null }));
 vi.mock('@/app/components/agents/SpawnAgentDialog', () => ({ SpawnAgentDialog: () => null }));

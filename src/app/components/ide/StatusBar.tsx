@@ -3,6 +3,7 @@
 import { TruthsLight } from '../requirements/TruthsLight';
 import { CliQuotaChip } from '../usage/CliQuotaChip';
 import { AuricIcon } from '@/app/components/ui/AuricIcon';
+import { CodeIndexIndicator } from './CodeIndexIndicator';
 import { StatusBarClock } from './StatusBarClock';
 
 export interface StatusBarProps {
@@ -61,6 +62,7 @@ export function StatusBar({
             {warningCount > 0 && <span className="text-amber-400">⚠ {warningCount}</span>}
           </button>
         )}
+        <CodeIndexIndicator />
       </div>
 
       <div className="flex items-center gap-6">

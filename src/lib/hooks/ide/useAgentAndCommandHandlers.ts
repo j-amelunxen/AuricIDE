@@ -26,6 +26,8 @@ import { showGraph } from '@/lib/git/graphEntry';
 import { useShowGraphShortcut } from '../useShowGraphShortcut';
 import { repoForGlobalGitAction } from './useGitActionHandlers';
 import type { IDEState } from './liveIDEState';
+import type { SymbolQuestion } from '@/lib/codeNavigation/types';
+import { isCodeFileOpen, navigateFromCaret } from '@/lib/codeNavigation/activeNavigator';
 import { resetProjectView } from './projectView';
 
 export const CONTEXT_BOUND_COMMANDS: Record<string, string> = {
@@ -36,6 +38,25 @@ export const CONTEXT_BOUND_COMMANDS: Record<string, string> = {
   'markdown.find-references': 'Put the cursor on an entity in the editor, then press Alt+F7.',
   'markdown.extract-section': 'Put the cursor in the section you want to extract, in the editor.',
 };
+
+/** Runs on the name under the caret of the open editor, or says what it needs. */
+function codeNavigationAction(kind: SymbolQuestion, key: string): () => void {
+  return () => {
+    if (navigateFromCaret(kind)) return;
+    useStore
+      .getState()
+      .showToast(`Put the cursor on a name in a code file, then press ${key}.`, 'info');
+  };
+}
+
+/** Opens or closes Auric Atlas. The panel belongs to code files and says so where none is open. */
+function toggleAtlas(): void {
+  const { atlasOpen, setAtlasOpen, showToast } = useStore.getState();
+  setAtlasOpen(!atlasOpen);
+  if (!atlasOpen && !isCodeFileOpen()) {
+    showToast('Auric Atlas shows beside a code file. Open one to see the map.', 'info');
+  }
+}
 
 function contextBoundAction(id: string): () => void {
   const hint = CONTEXT_BOUND_COMMANDS[id];
@@ -287,6 +308,9 @@ export function useAgentAndCommandHandlers({
         if (state.rootPath) state.setFindInFilesOpen(true);
       },
       'file.save': () => void handleSave(),
+      'code.go-to-declaration': codeNavigationAction('declarations', 'F12'),
+      'code.find-usages': codeNavigationAction('usages', 'Shift+F12'),
+      'code.toggle-atlas': toggleAtlas,
       'file.new-scratch': () => void handleNewScratch(),
       'file.import-spec': () => state.setImportSpecDialogOpen(true),
       'file.import-video': () => state.setVideoImportDialogOpen(true),

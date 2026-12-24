@@ -21,6 +21,7 @@ import { installControlBridge } from '@/lib/agents/controlBridge';
 import { installSupervisorAdoption } from '@/lib/agents/supervisorAdoption';
 import { subscribeReviewPersistence } from '@/lib/git/review/reviewPersistence';
 import { useFileWatcher } from '@/lib/hooks/useFileWatcher';
+import { useCodeIndex } from '@/lib/hooks/useCodeIndex';
 import { onFolderDatesReady } from '@/lib/tauri/watcher';
 import { useBatchedAgentEvents } from '@/lib/hooks/useAgentEvents';
 import { useAgentWaiting } from '@/lib/hooks/useAgentWaiting';
@@ -227,6 +228,8 @@ export function useIDEActions(state: IDEState, handlers: ReturnType<typeof useID
     state.rootPath,
     useCallback((event) => fsRouterRef.current?.handle(event), [])
   );
+  // The code index is kept current by the same watcher, so it follows the same project.
+  useCodeIndex(state.rootPath);
 
   useEffect(() => {
     return onFolderDatesReady((root) => {

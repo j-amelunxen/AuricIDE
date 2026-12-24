@@ -7,7 +7,15 @@ import { useStore } from '@/lib/store';
 describe('StatusBar', () => {
   afterEach(() => {
     localStorage.removeItem(STATUS_BAR_CLOCK_STORAGE_KEY);
-    useStore.setState({ requirementsDraft: [] });
+    useStore.setState({ requirementsDraft: [], codeIndexStatus: null });
+  });
+
+  it('shows the code index scan while it runs', () => {
+    useStore.setState({
+      codeIndexStatus: { projectRoot: '/workspace', state: 'scanning', indexed: 120, total: 480 },
+    });
+    render(<StatusBar />);
+    expect(screen.getByTestId('status-bar')).toHaveTextContent('Indexing code 120 / 480');
   });
 
   it('renders the status bar', () => {

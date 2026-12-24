@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useId, useState, useMemo } from 'react';
 import fuzzysort from 'fuzzysort';
 import { AuricIcon } from '@/app/components/ui/AuricIcon';
 import { SearchPaletteModal } from './SearchPaletteModal';
@@ -16,6 +16,7 @@ interface FileSearchProps {
 export function FileSearch({ files, isOpen, onClose, onSelect, rootPath }: FileSearchProps) {
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const listId = useId();
 
   const results = useMemo(() => {
     if (!isOpen) return [];
@@ -87,6 +88,8 @@ export function FileSearch({ files, isOpen, onClose, onSelect, rootPath }: FileS
       query={query}
       onQueryChange={setQuery}
       onKeyDown={handleKeyDown}
+      listboxId={listId}
+      activeDescendant={results[selectedIndex] ? `${listId}-${selectedIndex}` : undefined}
       headerExtra={
         <div className="flex items-center gap-1 px-2 py-0.5 rounded border border-white/10 bg-white/5 text-[9px] text-foreground-muted font-mono uppercase tracking-widest">
           <span>Fuzzy</span>
@@ -99,44 +102,49 @@ export function FileSearch({ files, isOpen, onClose, onSelect, rootPath }: FileS
           No files matching &ldquo;<span className="text-foreground">{query}</span>&rdquo;
         </div>
       ) : (
-        results.map((res, i) => {
-          const isSelected = i === selectedIndex;
-          const displayPath = rootPath ? res.path.replace(rootPath, '') : res.path;
-          const parts = displayPath.split('/');
-          const fileName = parts.pop() || '';
-          const dirPath = parts.join('/');
+        <div role="listbox" id={listId} aria-label="Files">
+          {results.map((res, i) => {
+            const isSelected = i === selectedIndex;
+            const displayPath = rootPath ? res.path.replace(rootPath, '') : res.path;
+            const parts = displayPath.split('/');
+            const fileName = parts.pop() || '';
+            const dirPath = parts.join('/');
 
-          return (
-            <div
-              key={res.path}
-              onClick={() => onSelect(res.path)}
-              className={`flex items-center gap-3 px-4 py-2.5 cursor-pointer transition-colors ${
-                isSelected
-                  ? 'bg-primary/10 border-l-2 border-primary'
-                  : 'hover:bg-white/5 border-l-2 border-transparent'
-              }`}
-            >
-              <AuricIcon
-                name="description"
-                className={`text-lg ${isSelected ? 'text-primary' : 'text-foreground-muted'}`}
-              />
-              <div className="flex flex-col min-w-0 flex-1">
-                <div className="flex items-baseline justify-between gap-4">
-                  <span
-                    className={`text-sm font-medium truncate ${isSelected ? 'text-foreground' : 'text-foreground-muted'}`}
-                    dangerouslySetInnerHTML={{ __html: res.highlight || fileName }}
-                  />
-                  <span className="text-[9px] text-foreground-muted font-mono opacity-40 shrink-0">
-                    {res.path.split('.').pop()?.toUpperCase()}
+            return (
+              <div
+                key={res.path}
+                id={`${listId}-${i}`}
+                role="option"
+                aria-selected={isSelected}
+                onClick={() => onSelect(res.path)}
+                className={`flex items-center gap-3 px-4 py-2.5 cursor-pointer transition-colors ${
+                  isSelected
+                    ? 'bg-primary/10 border-l-2 border-primary'
+                    : 'hover:bg-white/5 border-l-2 border-transparent'
+                }`}
+              >
+                <AuricIcon
+                  name="description"
+                  className={`text-lg ${isSelected ? 'text-primary' : 'text-foreground-muted'}`}
+                />
+                <div className="flex flex-col min-w-0 flex-1">
+                  <div className="flex items-baseline justify-between gap-4">
+                    <span
+                      className={`text-sm font-medium truncate ${isSelected ? 'text-foreground' : 'text-foreground-muted'}`}
+                      dangerouslySetInnerHTML={{ __html: res.highlight || fileName }}
+                    />
+                    <span className="text-[9px] text-foreground-muted font-mono opacity-40 shrink-0">
+                      {res.path.split('.').pop()?.toUpperCase()}
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-foreground-muted truncate opacity-60">
+                    {dirPath || '/'}
                   </span>
                 </div>
-                <span className="text-[10px] text-foreground-muted truncate opacity-60">
-                  {dirPath || '/'}
-                </span>
               </div>
-            </div>
-          );
-        })
+            );
+          })}
+        </div>
       )}
     </SearchPaletteModal>
   );

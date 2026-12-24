@@ -45,6 +45,7 @@ export const APP_CONFIG_KEYS = {
   formatOnSave: 'auric.editor.format-on-save',
   formatOnBlur: 'auric.editor.format-on-blur',
   formatLanguages: 'auric.editor.format-languages',
+  editorSplitShare: 'auric.editor.split-share',
   explorerFontSize: 'auric.explorer.font-size',
   cliUsageLimits: 'auric.cli-usage-limits',
   agentTerminalFontSize: 'auric.agent-terminal-font-size',

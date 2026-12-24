@@ -301,6 +301,17 @@ vi.mock('@/lib/editor/wikiLinkExtension', () => ({
   wikiLinkExtension: [],
 }));
 
+vi.mock('@/lib/editor/markdownLinkExtension', () => ({
+  markdownLinkExtension: [],
+  openMarkdownPathFacet: { of: () => [] },
+}));
+
+vi.mock('@/lib/editor/codeNavigationExtension', () => ({
+  codeNavigationExtension: () => [],
+  runCodeNavigation: () => false,
+  showInAtlas: () => false,
+}));
+
 vi.mock('@/lib/editor/wikiLinkBrokenExtension', () => ({
   brokenLinksSetFacet: { of: () => [] },
   wikiLinkBrokenExtension: [],

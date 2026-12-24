@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { isMarkdownPath } from '@/lib/markdown/markdownPath';
 import { findWikiTargetPath, resolveWikiTarget } from '@/lib/markdown/wikiLinkParser';
 import { useState, useEffect, useRef, useCallback } from 'react';
@@ -19,7 +20,7 @@ import {
   mergeSlashCommands,
   slashCommands as defaultSlashCommands,
 } from '@/lib/editor/slashCommandSource';
-import { currentFilePathFacet, projectFilesFacet } from '@/lib/editor/editorFacets';
+import { currentFilePathFacet } from '@/lib/editor/editorFacets';
 import {
   markdownLinkExtension,
   openMarkdownLink,
@@ -39,6 +40,7 @@ import {
 import { computeSectionExtraction } from '@/lib/refactoring/extractSection';
 import { findAllReferences } from '@/lib/refactoring/findReferences';
 import { MarkdownPreview } from './MarkdownPreview';
+import { EditorSplit } from './EditorSplit';
 import { detectAsciiArt } from '@/lib/ascii-art/detector';
 import { repairAsciiArt } from '@/lib/ascii-art/repair';
 import { SelectionMenu } from './SelectionMenu';
@@ -47,17 +49,39 @@ import { ContextMenu } from '@/app/components/ui/ContextMenu';
 import type { BlameHunk } from '@/lib/tauri/git';
 import {
   createEditorState,
+  fileFacetsFor,
   getLanguageExtension,
   lintExtensionFor,
   markdownBlockWidgets,
 } from '@/lib/editor/setup';
+import { isRevealedLocation, revealLocation } from '@/lib/editor/revealLocation';
+import type { FileLocation } from '@/lib/ide/types';
 import { useEditorGitExtensions } from './markdown/useEditorGitExtensions';
+import { useEditorCodeNavigation } from './markdown/useEditorCodeNavigation';
 import { EditorRefactoringDialogs } from './markdown/EditorRefactoringDialogs';
+
+// The map and its drawing library are loaded when the panel is first opened.
+const AtlasPanel = dynamic(() => import('../atlas/AtlasPanel').then((m) => m.AtlasPanel), {
+  ssr: false,
+});
 
 interface UniversalEditorProps {
   content: string;
   filePath?: string;
-  scrollToLine?: number;
+  /**
+   * The file `content` was read from. It is behind `filePath` while a newly
+   * shown file loads: the text on screen is then still the last file's. Left
+   * out, the text is taken to be the file's.
+   */
+  contentPath?: string | null;
+  /**
+   * A jump that waits for this editor. It is made once, when the editor shows
+   * the jump's file with that file's text. A new object is a new jump, also to
+   * the place of the last one.
+   */
+  pendingJump?: FileLocation;
+  /** The jump was made: its owner lets go of it, so it is not made a second time. */
+  onJumpDone?: (jump: FileLocation) => void;
   onChange?: (content: string) => void;
   /** ⌘S while the editor has focus. */
   onSave?: () => void;
@@ -67,13 +91,18 @@ interface UniversalEditorProps {
   onSelectionSpawn?: (selection: string) => void;
   onWikiLinkNavigate?: (targetPath: string) => void;
   onOpenMarkdownPath?: (path: string) => void;
+  /** Go to Declaration and Find Usages open their target through this. */
+  onOpenLocation?: (location: FileLocation) => void;
   onExtractSectionReady?: (handler: (title: string, line: number) => void) => void;
 }
 
+// code-gate: complexity-parameter-count - named props of a component, there is no order to keep
 export function MarkdownEditor({
   content,
   filePath,
-  scrollToLine,
+  contentPath,
+  pendingJump,
+  onJumpDone,
   onChange,
   onSave,
   onBlur,
@@ -81,6 +110,7 @@ export function MarkdownEditor({
   onSelectionSpawn,
   onWikiLinkNavigate,
   onOpenMarkdownPath,
+  onOpenLocation,
   onExtractSectionReady,
 }: UniversalEditorProps) {
   const projectFiles = useStore((s) => s.allFilePaths);
@@ -88,11 +118,13 @@ export function MarkdownEditor({
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
-  const [blameMenu, setBlameMenu] = useState<{
+  const [editorMenu, setEditorMenu] = useState<{
     x: number;
     y: number;
     filePath: string | undefined;
     revision: BlameHunk | null;
+    /** Where the name under the menu starts, in a file with code navigation. */
+    namePos: number | null;
   } | null>(null);
   const [selection, setSelection] = useState('');
   const [selectionRange, setSelectionRange] = useState<{ from: number; to: number } | null>(null);
@@ -117,9 +149,11 @@ export function MarkdownEditor({
   const onSaveRef = useRef(onSave);
   const onBlurRef = useRef(onBlur);
   const filePathRef = useRef(filePath);
+  const onJumpDoneRef = useRef(onJumpDone);
   useEffect(() => {
     onChangeRef.current = onChange;
-  }, [onChange]);
+    onJumpDoneRef.current = onJumpDone;
+  }, [onChange, onJumpDone]);
   useEffect(() => {
     onSaveRef.current = onSave;
     onBlurRef.current = onBlur;
@@ -148,6 +182,7 @@ export function MarkdownEditor({
     slashCmds: new Compartment(),
     gitGutter: new Compartment(),
     blameGutter: new Compartment(),
+    codeNavigation: new Compartment(),
   });
 
   useEffect(() => {
@@ -168,7 +203,8 @@ export function MarkdownEditor({
             const line = update.state.doc.lineAt(main.head);
             onCursorChangeRef.current(line.number, main.head - line.from + 1);
           }
-          if (!main.empty) {
+          // The name a jump selected is a place to read, not a selection to act on.
+          if (!main.empty && !isRevealedLocation(update)) {
             const selectedText = update.state.doc.sliceString(main.from, main.to);
             setSelection(selectedText);
             setSelectionRange({ from: main.from, to: main.to });
@@ -239,13 +275,36 @@ export function MarkdownEditor({
     }
   );
 
-  const showBlameMenu = (x: number, y: number, position?: number | null) => {
+  const textLoaded = contentPath === undefined || contentPath === filePath;
+  const codeNavigation = useEditorCodeNavigation({
+    viewRef,
+    compartments,
+    filePath,
+    textLoaded,
+    onOpenLocation,
+    // One menu at a time.
+    onPressMenu: () => setEditorMenu(null),
+  });
+  const { closePressMenu } = codeNavigation;
+
+  /**
+   * The editor's own menu, in files that can be blamed: blame, and above it
+   * navigation where `namePos` is the start of a name. `position` is the place
+   * whose line is asked for its revision; without one it is the caret's.
+   */
+  const showEditorMenu = (
+    at: { x: number; y: number },
+    position: number | null | undefined,
+    namePos: number | null
+  ) => {
     const view = viewRef.current;
+    const blamedAt = position ?? view?.state.selection.main.head;
     const revision =
-      blameVisible && view
-        ? blamedRevisionAt(view.state.doc.lineAt(position ?? view.state.selection.main.head).number)
+      blameVisible && view && blamedAt !== undefined
+        ? blamedRevisionAt(view.state.doc.lineAt(blamedAt).number)
         : null;
-    setBlameMenu({ x, y, filePath, revision });
+    closePressMenu();
+    setEditorMenu({ ...at, filePath, revision, namePos });
   };
 
   useEffect(() => {
@@ -257,7 +316,7 @@ export function MarkdownEditor({
       effects: [
         compartments.current.language.reconfigure(getLanguageExtension(filePath)),
         compartments.current.mermaid.reconfigure(isMarkdown ? markdownBlockWidgets : []),
-        compartments.current.filePaths.reconfigure(projectFilesFacet.of(projectFiles)),
+        compartments.current.filePaths.reconfigure(fileFacetsFor(filePath, projectFiles)),
         compartments.current.headingProvider.reconfigure(
           isMarkdown
             ? headingProviderFacet.of((page) => {
@@ -327,14 +386,13 @@ export function MarkdownEditor({
     }
   }, [content]);
 
+  // Below the effect that puts a new text in: the jump is made in the text it was meant for.
   useEffect(() => {
-    if (viewRef.current && scrollToLine) {
-      const line = viewRef.current.state.doc.line(
-        Math.min(scrollToLine, viewRef.current.state.doc.lines)
-      );
-      viewRef.current.dispatch({ selection: { anchor: line.from }, scrollIntoView: true });
-    }
-  }, [scrollToLine]);
+    const view = viewRef.current;
+    if (!view || !pendingJump || !textLoaded || pendingJump.path !== filePath) return;
+    revealLocation(view, pendingJump);
+    onJumpDoneRef.current?.(pendingJump);
+  }, [pendingJump, textLoaded, filePath]);
 
   const handleExtractSection = useCallback(
     (_title: string, line: number) => {
@@ -409,83 +467,110 @@ export function MarkdownEditor({
   };
 
   const isMarkdown = !filePath || isMarkdownPath(filePath);
-  const menuRevision = blameMenu?.revision;
+  const menuRevision = editorMenu?.revision;
+  const menuNamePos = editorMenu?.namePos ?? null;
+
+  const { atlas } = codeNavigation;
+  const showsAtlas = !isMarkdown && atlas.shown;
+
+  // Top right of the editor. Beside the map they stay inside the editor's pane.
+  const editorButtons = (isMarkdown || showBlameToggle) && (
+    <div className="absolute top-2 right-2 z-40 flex items-center gap-1.5">
+      {showBlameToggle && (
+        <button
+          onClick={() => useStore.getState().toggleBlame()}
+          aria-pressed={blameVisible}
+          className={`flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium rounded-lg bg-panel-bg border border-white/10 transition shadow-lg ${
+            blameVisible
+              ? 'text-primary border-primary/30'
+              : 'text-foreground-muted hover:text-primary hover:border-primary/30'
+          }`}
+          title={blameVisible ? 'Hide blame' : 'Show blame'}
+          data-testid="blame-toggle"
+        >
+          <AuricIcon name="rate_review" className="text-sm" />
+          Blame
+        </button>
+      )}
+      {isMarkdown && (
+        <button
+          onClick={() => setShowPreview(!showPreview)}
+          className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium rounded-lg bg-panel-bg border border-white/10 text-foreground-muted hover:text-primary hover:border-primary/30 transition shadow-lg"
+          title={showPreview ? 'Hide preview' : 'Show preview'}
+          data-testid="preview-toggle"
+        >
+          <AuricIcon name={showPreview ? 'visibility_off' : 'visibility'} className="text-sm" />
+          {showPreview ? 'Hide Preview' : 'Show Preview'}
+        </button>
+      )}
+    </div>
+  );
+
+  const preview = isMarkdown && showPreview && (
+    <div className="h-full overflow-hidden">
+      <MarkdownPreview content={content} onLinkClick={handlePreviewLink} />
+    </div>
+  );
+  const map = showsAtlas && (
+    <AtlasPanel
+      view={atlas.view}
+      openPath={filePath}
+      rootPath={atlas.rootPath}
+      loading={atlas.loading}
+      pinned={atlas.pinned}
+      indexing={atlas.indexing}
+      onTogglePin={atlas.togglePin}
+      onClose={atlas.close}
+      onOpenLocation={(location) => onOpenLocation?.(location)}
+      onShowList={atlas.showList}
+    />
+  );
 
   return (
     <div ref={wrapperRef} className="relative h-full w-full overflow-hidden bg-editor-bg">
-      {(isMarkdown || showBlameToggle) && (
-        <div className="absolute top-2 right-2 z-40 flex items-center gap-1.5">
-          {showBlameToggle && (
-            <button
-              onClick={() => useStore.getState().toggleBlame()}
-              aria-pressed={blameVisible}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium rounded-lg bg-panel-bg border border-white/10 transition shadow-lg ${
-                blameVisible
-                  ? 'text-primary border-primary/30'
-                  : 'text-foreground-muted hover:text-primary hover:border-primary/30'
-              }`}
-              title={blameVisible ? 'Hide blame' : 'Show blame'}
-              data-testid="blame-toggle"
-            >
-              <AuricIcon name="rate_review" className="text-sm" />
-              Blame
-            </button>
-          )}
-          {isMarkdown && (
-            <button
-              onClick={() => setShowPreview(!showPreview)}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-medium rounded-lg bg-panel-bg border border-white/10 text-foreground-muted hover:text-primary hover:border-primary/30 transition shadow-lg"
-              title={showPreview ? 'Hide preview' : 'Show preview'}
-              data-testid="preview-toggle"
-            >
-              <AuricIcon name={showPreview ? 'visibility_off' : 'visibility'} className="text-sm" />
-              {showPreview ? 'Hide Preview' : 'Show Preview'}
-            </button>
-          )}
-        </div>
-      )}
+      {!showsAtlas && editorButtons}
 
-      <div className="flex h-full w-full">
-        <div className={showPreview ? 'w-1/2 border-r border-white/10' : 'w-full'}>
-          <div
-            ref={containerRef}
-            data-testid="markdown-editor"
-            className="h-full w-full overflow-auto"
-            onContextMenu={(event) => {
-              if (!showBlameToggle) return;
-              event.preventDefault();
-              const { clientX: x, clientY: y } = event;
-              const position = blameVisible ? viewRef.current?.posAtCoords({ x, y }) : null;
-              showBlameMenu(x, y, position);
-            }}
-            onKeyDown={(event) => {
-              const isMenuKey =
-                event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10');
-              if (!showBlameToggle || !isMenuKey) return;
-              event.preventDefault();
-              const view = viewRef.current;
-              const box =
-                view?.coordsAtPos(view.state.selection.main.head) ??
-                event.currentTarget.getBoundingClientRect();
-              showBlameMenu(box.left, box.bottom);
-            }}
-          />
-        </div>
-        {showPreview && (
-          <div className="w-1/2 h-full overflow-hidden">
-            <MarkdownPreview content={content} onLinkClick={handlePreviewLink} />
-          </div>
-        )}
-      </div>
+      <EditorSplit side={preview || map || null} sideLabel={preview ? 'preview' : 'Auric Atlas'}>
+        {showsAtlas && editorButtons}
+        <div
+          ref={containerRef}
+          data-testid="markdown-editor"
+          className="h-full w-full overflow-auto"
+          onContextMenu={(event) => {
+            // Everywhere else the right-click is the system's, with its Copy and Paste.
+            if (!showBlameToggle) return;
+            event.preventDefault();
+            const pointer = { x: event.clientX, y: event.clientY };
+            const position = blameVisible ? viewRef.current?.posAtCoords(pointer) : null;
+            showEditorMenu(pointer, position, codeNavigation.nameStartUnderPointer(pointer));
+          }}
+          onKeyDown={(event) => {
+            const isMenuKey =
+              event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10');
+            const view = viewRef.current;
+            if (!showBlameToggle || !isMenuKey || !view) return;
+            event.preventDefault();
+            const caret = view.state.selection.main.head;
+            const box = view.coordsAtPos(caret) ?? event.currentTarget.getBoundingClientRect();
+            showEditorMenu(
+              { x: box.left, y: box.bottom },
+              caret,
+              codeNavigation.nameStartAt(caret)
+            );
+          }}
+        />
+      </EditorSplit>
 
-      {blameMenu && showBlameToggle && blameMenu.filePath === filePath && (
+      {editorMenu && editorMenu.filePath === filePath && showBlameToggle && (
         <ContextMenu
-          x={blameMenu.x}
-          y={blameMenu.y}
+          x={editorMenu.x}
+          y={editorMenu.y}
           compact
           ariaLabel="Editor actions"
-          onClose={() => setBlameMenu(null)}
+          onClose={() => setEditorMenu(null)}
           options={[
+            ...(menuNamePos !== null ? codeNavigation.actionsFor(menuNamePos) : []),
+            ...(menuNamePos !== null ? [{ type: 'separator' as const }] : []),
             {
               label: blameVisible ? 'Hide Blame' : 'Blame',
               icon: 'rate_review',
@@ -500,6 +585,17 @@ export function MarkdownEditor({
                 ]
               : []),
           ]}
+        />
+      )}
+
+      {codeNavigation.pressMenu && (
+        <ContextMenu
+          x={codeNavigation.pressMenu.x}
+          y={codeNavigation.pressMenu.y}
+          compact
+          ariaLabel="Code navigation"
+          onClose={closePressMenu}
+          options={codeNavigation.actionsFor(codeNavigation.pressMenu.pos)}
         />
       )}
 

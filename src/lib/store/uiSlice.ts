@@ -2,6 +2,7 @@ import { persistInBackground, withPersistFeedback } from './persistFeedback';
 import type { StoreState } from '@/lib/store/types';
 import type { StateCreator } from 'zustand';
 import type { LogEntry } from '@/lib/terminal/types';
+import type { CodeIndexStatus, SymbolResults } from '@/lib/codeNavigation/types';
 import { FALLBACK_CRUSH_PROVIDER, type ProviderInfo } from '@/lib/tauri/providers';
 import type { SpawnPreset } from '@/lib/agents/spawnDefaults';
 import type { WorkTab } from '@/lib/work/tabs';
@@ -39,6 +40,12 @@ export interface UISlice {
   fileSearchOpen: boolean;
   fileSelectorOpen: boolean;
   findInFilesOpen: boolean;
+  /** The Find Usages / Go to Declaration answer on show, or null. */
+  symbolResults: SymbolResults | null;
+  /** The code index scan of the open project, or null when none is open or known. */
+  codeIndexStatus: CodeIndexStatus | null;
+  /** Auric Atlas is shown beside the editor wherever a code file is open. */
+  atlasOpen: boolean;
   spawnDialogOpen: boolean;
   spawnAgentTicketId: string | null;
   spawnAgentGoalId: string | null;
@@ -97,6 +104,9 @@ export interface UISlice {
   setFileSearchOpen: (open: boolean) => void;
   setFileSelectorOpen: (open: boolean) => void;
   setFindInFilesOpen: (open: boolean) => void;
+  setSymbolResults: (results: SymbolResults | null) => void;
+  setCodeIndexStatus: (status: CodeIndexStatus | null) => void;
+  setAtlasOpen: (open: boolean) => void;
   setSpawnDialogOpen: (open: boolean) => void;
   setSpawnAgentTicketId: (id: string | null) => void;
   setSpawnAgentGoalId: (id: string | null) => void;
@@ -132,6 +142,9 @@ export const createUISlice: StateCreator<StoreState, [], [], UISlice> = (set, ge
   fileSearchOpen: false,
   fileSelectorOpen: false,
   findInFilesOpen: false,
+  symbolResults: null,
+  codeIndexStatus: null,
+  atlasOpen: false,
   spawnDialogOpen: false,
   spawnAgentTicketId: null,
   spawnAgentGoalId: null,
@@ -188,6 +201,9 @@ export const createUISlice: StateCreator<StoreState, [], [], UISlice> = (set, ge
   setFileSelectorOpen: (open) => set({ fileSelectorOpen: open }),
 
   setFindInFilesOpen: (open) => set({ findInFilesOpen: open }),
+  setSymbolResults: (results) => set({ symbolResults: results }),
+  setCodeIndexStatus: (status) => set({ codeIndexStatus: status }),
+  setAtlasOpen: (open) => set({ atlasOpen: open }),
 
   setSpawnDialogOpen: (open) => set({ spawnDialogOpen: open }),
 

@@ -107,6 +107,37 @@ describe('uiSlice – agenticCommit settings', () => {
     expect(store.current.findInFilesOpen).toBe(false);
   });
 
+  it('holds the symbol results to list until they are put away', () => {
+    const results = { kind: 'usages' as const, name: 'total', locations: [] };
+    expect(store.current.symbolResults).toBeNull();
+    store.current.setSymbolResults(results);
+    expect(store.current.symbolResults).toBe(results);
+    store.current.setSymbolResults(null);
+    expect(store.current.symbolResults).toBeNull();
+  });
+
+  it('holds the scan progress of the open project, and none before one is open', () => {
+    const scanning = {
+      projectRoot: '/workspace',
+      state: 'scanning' as const,
+      indexed: 1,
+      total: 9,
+    };
+    expect(store.current.codeIndexStatus).toBeNull();
+    store.current.setCodeIndexStatus(scanning);
+    expect(store.current.codeIndexStatus).toEqual(scanning);
+    store.current.setCodeIndexStatus(null);
+    expect(store.current.codeIndexStatus).toBeNull();
+  });
+
+  it('keeps Auric Atlas closed until it is opened', () => {
+    expect(store.current.atlasOpen).toBe(false);
+    store.current.setAtlasOpen(true);
+    expect(store.current.atlasOpen).toBe(true);
+    store.current.setAtlasOpen(false);
+    expect(store.current.atlasOpen).toBe(false);
+  });
+
   it('defaults inboxCaptureOpen to false and toggles via its setter', () => {
     expect(store.current.inboxCaptureOpen).toBe(false);
     store.current.setInboxCaptureOpen(true);

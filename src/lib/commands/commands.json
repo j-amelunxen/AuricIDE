@@ -170,6 +170,14 @@
       "shortcut": "Alt+F7"
     },
     {
+      "id": "code.go-to-declaration",
+      "label": "Go to Declaration",
+      "category": "view",
+      "shortcut": "F12"
+    },
+    { "id": "code.find-usages", "label": "Find Usages", "category": "view", "shortcut": "⇧F12" },
+    { "id": "code.toggle-atlas", "label": "Toggle Auric Atlas", "category": "view" },
+    {
       "id": "markdown.extract-section",
       "label": "Extract Section to File",
       "category": "markdown"

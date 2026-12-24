@@ -168,7 +168,7 @@ export default function Home() {
           <MemoizedHeader
             breadcrumbs={handlers.breadcrumbs}
             headingBreadcrumbs={handlers.headingBreadcrumbs}
-            onHeadingBreadcrumbClick={state.setScrollToLine}
+            onHeadingBreadcrumbClick={state.scrollToLine}
             isConnected={state.cliConnected}
             llmConfigured={state.llmConfigured}
             onCommandPalette={openCommandPalette}
@@ -257,7 +257,7 @@ export default function Home() {
                   filePath={state.activeTabId ?? ''}
                   onClose={() => state.setBottomTab('terminal')}
                   onNavigate={(line) => {
-                    state.setScrollToLine(line);
+                    state.scrollToLine(line);
                     state.setBottomTab('terminal');
                   }}
                 />

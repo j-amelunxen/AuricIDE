@@ -10,6 +10,9 @@ import { RenameItemModal } from '@/app/components/explorer/RenameItemModal';
 import { FileSearch } from '@/app/components/ide/FileSearch';
 import { FileSelector } from '@/app/components/ide/FileSelector';
 import { FindInFilesModal } from '@/app/components/ide/FindInFilesModal';
+import { SymbolResultsModal } from '@/app/components/ide/SymbolResultsModal';
+import type { SymbolResults } from '@/lib/codeNavigation/types';
+import type { FileLocation } from '@/lib/ide/types';
 import { SettingsModal } from '@/app/components/ide/SettingsModal';
 import type { SettingsCategory } from '@/lib/settings/types';
 import { SpawnAgentDialog } from '@/app/components/agents/SpawnAgentDialog';
@@ -103,7 +106,9 @@ interface IDEOverlaysProps {
 
   findInFilesOpen: boolean;
   setFindInFilesOpen: (open: boolean) => void;
-  handleFindInFilesNavigate: (path: string, line: number) => void;
+  symbolResults: SymbolResults | null;
+  setSymbolResults: (results: SymbolResults | null) => void;
+  openLocation: (location: FileLocation) => void;
 
   projectFilesInfo: ProjectFileInfo[];
   fileSelectorOpen: boolean;
@@ -166,7 +171,9 @@ export const IDEOverlays = memo(function IDEOverlays({
   setFileSearchOpen,
   findInFilesOpen,
   setFindInFilesOpen,
-  handleFindInFilesNavigate,
+  symbolResults,
+  setSymbolResults,
+  openLocation,
   projectFilesInfo,
   fileSelectorOpen,
   setFileSelectorOpen,
@@ -330,7 +337,13 @@ export const IDEOverlays = memo(function IDEOverlays({
       <FindInFilesModal
         isOpen={findInFilesOpen}
         onClose={() => setFindInFilesOpen(false)}
-        onNavigate={handleFindInFilesNavigate}
+        onNavigate={openLocation}
+        rootPath={rootPath}
+      />
+      <SymbolResultsModal
+        results={symbolResults}
+        onClose={() => setSymbolResults(null)}
+        onNavigate={openLocation}
         rootPath={rootPath}
       />
       <SupervisorProviderModal

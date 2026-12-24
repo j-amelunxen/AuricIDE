@@ -5,6 +5,7 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { languages } from '@codemirror/language-data';
 import { javascript } from '@codemirror/lang-javascript';
 import { rust } from '@codemirror/lang-rust';
+import { go } from '@codemirror/lang-go';
 import { html } from '@codemirror/lang-html';
 import { css } from '@codemirror/lang-css';
 import { json } from '@codemirror/lang-json';
@@ -72,18 +73,27 @@ const groovyLanguage = StreamLanguage.define(groovy);
 
 export const markdownBlockWidgets = [...mermaidWidgetExtension, markdownTableWidgetExtension];
 
+// code-gate: complexity-cyclomatic - one flat switch, a case per file extension
 export function getLanguageExtension(path?: string) {
   if (!path) return markdown({ base: markdownLanguage, codeLanguages: languages });
   const ext = path.split('.').pop()?.toLowerCase();
   switch (ext) {
     case 'js':
-    case 'jsx':
+    case 'mjs':
+    case 'cjs':
       return javascript();
+    case 'jsx':
+      return javascript({ jsx: true });
     case 'ts':
-    case 'tsx':
+    case 'mts':
+    case 'cts':
       return javascript({ typescript: true });
+    case 'tsx':
+      return javascript({ typescript: true, jsx: true });
     case 'rs':
       return rust();
+    case 'go':
+      return go();
     case 'py':
       return python();
     case 'html':
@@ -191,6 +201,11 @@ export function buildHeadingTitleIndex(): Map<string, string[]> {
   return titles;
 }
 
+/** Which file the editor shows and which files the project has, for every file type. */
+export function fileFacetsFor(filePath: string | undefined, projectFiles: string[]) {
+  return [projectFilesFacet.of(projectFiles), currentFilePathFacet.of(filePath ?? '')];
+}
+
 export interface CreateEditorStateOptions {
   content: string;
   filePath?: string;
@@ -198,6 +213,7 @@ export interface CreateEditorStateOptions {
   onUpdate?: (update: ViewUpdate) => void;
 }
 
+// code-gate: complexity-function-length, complexity-cyclomatic - one flat list of the editor's extensions, a ternary per Markdown-only entry
 export function createEditorState({
   content,
   filePath,
@@ -221,7 +237,7 @@ export function createEditorState({
       isMarkdown ? [...wikiLinkBrokenExtension, brokenLinksSetFacet.of(new Set())] : []
     ),
     compartments.fold.of(isMarkdown ? markdownFoldExtension : []),
-    compartments.filePaths.of(projectFilesFacet.of(store.allFilePaths)),
+    compartments.filePaths.of(fileFacetsFor(filePath, store.allFilePaths)),
     compartments.headingProvider.of(isMarkdown ? headingProviderFacet.of(() => []) : []),
     compartments.hover.of(
       isMarkdown
@@ -260,6 +276,8 @@ export function createEditorState({
     compartments.lint.of(lintExtensionFor(filePath)),
     compartments.gitGutter.of(createGitGutter([])),
     ...(compartments.blameGutter ? [compartments.blameGutter.of([])] : []),
+    // Filled by the editor once the backend has said which file types it can navigate.
+    compartments.codeNavigation.of([]),
     search({ top: true }),
     highlightSelectionMatches(),
     keymap.of([

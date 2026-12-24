@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode, KeyboardEvent } from 'react';
+import { useState, type ReactNode, type KeyboardEvent } from 'react';
 import { useDialogA11y } from '@/lib/hooks/useDialogA11y';
 import { useOverlayLayer } from '@/lib/overlays/useOverlayLayer';
 import { AuricIcon } from '@/app/components/ui/AuricIcon';
@@ -14,6 +14,13 @@ export interface SearchPaletteModalProps {
   query: string;
   onQueryChange: (query: string) => void;
   onKeyDown?: (e: KeyboardEvent<HTMLInputElement>) => void;
+  /**
+   * The id of the listbox the field drives with its arrow keys. The focus
+   * stays in the field, so the field is what tells a screen reader about the list.
+   */
+  listboxId?: string;
+  /** The id of the option the arrow keys are on. Left out while the list has no option. */
+  activeDescendant?: string;
   headerExtra?: ReactNode;
   children?: ReactNode;
   footerLeft?: ReactNode;
@@ -29,12 +36,21 @@ export function SearchPaletteModal({
   query,
   onQueryChange,
   onKeyDown,
+  listboxId,
+  activeDescendant,
   headerExtra,
   children,
   footerLeft,
   footerRight,
 }: SearchPaletteModalProps) {
-  const dialogRef = useDialogA11y<HTMLDivElement>();
+  // Noted while rendering: the search field takes the focus as the dialog
+  // mounts, which is before the dialog hook could look at what had it.
+  const [opener] = useState(() =>
+    typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
+  );
+  const dialogRef = useDialogA11y<HTMLDivElement>({ returnFocusTo: () => opener });
   useOverlayLayer({ id: overlayId, kind: 'tool', active: true, onEscape: onClose });
 
   return (
@@ -57,6 +73,16 @@ export function SearchPaletteModal({
             type="text"
             className="w-full bg-transparent py-4 text-sm text-foreground outline-none placeholder:text-foreground-muted"
             placeholder={placeholder}
+            aria-label={placeholder}
+            {...(listboxId
+              ? {
+                  role: 'combobox',
+                  'aria-autocomplete': 'list',
+                  'aria-expanded': activeDescendant !== undefined,
+                  'aria-controls': activeDescendant === undefined ? undefined : listboxId,
+                  'aria-activedescendant': activeDescendant,
+                }
+              : {})}
             value={query}
             onChange={(e) => onQueryChange(e.target.value)}
             onKeyDown={onKeyDown}

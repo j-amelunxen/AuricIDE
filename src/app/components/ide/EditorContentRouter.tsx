@@ -157,7 +157,9 @@ export function EditorContentRouter({ state, handlers, diffTab }: EditorContentR
     <MarkdownEditor
       content={state.editorContent}
       filePath={state.activeTabId}
-      scrollToLine={state.scrollToLine}
+      contentPath={state.editorContentPath}
+      pendingJump={state.pendingJump}
+      onJumpDone={state.finishJump}
       onChange={handlers.handleEditorChange}
       onSave={() => void handlers.handleSave()}
       onBlur={handlers.handleEditorBlur}
@@ -165,6 +167,7 @@ export function EditorContentRouter({ state, handlers, diffTab }: EditorContentR
       onSelectionSpawn={handlers.handleSelectionSpawn}
       onWikiLinkNavigate={handlers.handleWikiLinkNavigate}
       onOpenMarkdownPath={handlers.handleFileSelect}
+      onOpenLocation={handlers.openLocation}
     />
   );
 }

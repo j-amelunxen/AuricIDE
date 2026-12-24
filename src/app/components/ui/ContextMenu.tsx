@@ -108,10 +108,13 @@ function renderMenuHeader(label: string, index: number, compact: boolean) {
   );
 }
 
+// The focused item is shown as such whenever it has the focus, not only after
+// a key press: a menu opened with the mouse puts the focus on its first item,
+// and Enter acts on it.
 function menuItemTone(option: MenuItemOption): string {
   if (option.disabledReason) return 'cursor-not-allowed text-foreground-muted';
-  if (option.danger) return 'text-red-400 hover:bg-red-500/10 focus-visible:bg-red-500/20';
-  return 'text-foreground-muted hover:bg-primary/10 hover:text-foreground focus-visible:bg-primary/20';
+  if (option.danger) return 'text-red-400 hover:bg-red-500/10 focus:bg-red-500/20';
+  return 'text-foreground-muted hover:bg-primary/10 hover:text-foreground focus:bg-primary/20 focus:text-foreground';
 }
 
 function runMenuItem(option: MenuItemOption, onClose: () => void) {
@@ -173,7 +176,7 @@ function renderMenuEntry(
         e.stopPropagation();
         runMenuItem(option, onClose);
       }}
-      className={`flex w-full items-center gap-2 px-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary ${
+      className={`flex w-full items-center gap-2 px-3 text-left transition-colors focus:outline-2 focus:outline-offset-[-2px] focus:outline-primary ${
         compact ? 'min-h-7 py-1 text-xs' : 'min-h-11 text-[11px]'
       } ${menuItemTone(option)}`}
     >
@@ -279,7 +282,11 @@ export function ContextMenu({
       aria-label={ariaLabel}
       data-capture-preview-clicks={capturePreviewClicks || undefined}
       onKeyDown={(e) => {
-        if (menuRef.current && moveFocus(menuRef.current, e.key)) e.preventDefault();
+        // Tab ends a menu. From a field above the items it is the way to them.
+        if (e.key === 'Tab' && (e.target as Element).closest(ITEM_SELECTOR)) {
+          e.preventDefault();
+          onClose();
+        } else if (menuRef.current && moveFocus(menuRef.current, e.key)) e.preventDefault();
       }}
       className="fixed z-[var(--z-tool)] overflow-hidden rounded-lg border border-white/10 bg-surface/95 shadow-2xl backdrop-blur-md animate-in fade-in zoom-in duration-100"
       style={{ left: adjustedX, top: adjustedY, width: menuWidth }}

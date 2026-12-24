@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { SetStateAction } from 'react';
+import { registerCodeNavigator } from '@/lib/codeNavigation/activeNavigator';
 import { CONTEXT_BOUND_COMMANDS, useIDEHandlers } from './useIDEHandlers';
 import type { IDEState } from './ide/liveIDEState';
 import { defaultCommands } from '@/lib/commands/registry';
@@ -90,6 +91,8 @@ let mockCompareRef: string | null = null;
 const mockMarkDirty = vi.fn();
 const mockUpdateFileInIndex = vi.fn();
 const mockShowToast = vi.fn();
+const mockSetAtlasOpen = vi.fn();
+let mockAtlasOpen = false;
 const mockSaveGoals = vi.fn();
 let mockFileTree: unknown[] = [];
 let mockRootPath: string | null = null;
@@ -174,6 +177,8 @@ vi.mock('@/lib/store', () => {
     markDirty: mockMarkDirty,
     updateFileInIndex: mockUpdateFileInIndex,
     showToast: mockShowToast,
+    atlasOpen: mockAtlasOpen,
+    setAtlasOpen: mockSetAtlasOpen,
     mergeStates: mockMergeStates,
     scratchDir: mockScratchDir,
     scratches: mockScratches,
@@ -240,7 +245,8 @@ describe('useIDEHandlers', () => {
     setAllFiles: vi.fn(),
     selectFile: vi.fn(),
     openTab: vi.fn(),
-    setScrollToLine: vi.fn(),
+    jumpTo: vi.fn(),
+    setEditorContentPath: vi.fn(),
     setFindInFilesOpen: vi.fn(),
     setEditorContent: vi.fn(),
     setImageData: vi.fn(),
@@ -3158,30 +3164,187 @@ describe('useIDEHandlers', () => {
     });
   });
 
-  describe('handleFindInFilesNavigate', () => {
-    it('opens the file and jumps to the line when it is not already the active tab', async () => {
-      mockActiveTabId = null;
-      mockReadFile.mockResolvedValue('some content');
+  describe('openLocation', () => {
+    const location = { path: '/p/other.ts', line: 7, column: 3, length: 5, lineText: '  total;' };
+    const place = { path: '/p/other.ts', line: 7, column: 3, length: 5 };
+    /** The tab becomes the active one, as the store does it. */
+    const openingTabs = () =>
+      vi.mocked(mockState.openTab).mockImplementation((tab) => {
+        mockActiveTabId = tab.id;
+      });
+
+    afterEach(() => vi.mocked(mockState.openTab).mockReset());
+
+    it('shows the file and hands the jump on once its tab is the active one', async () => {
+      mockActiveTabId = '/p/notes.md';
+      openingTabs();
       const { result } = renderHook(() => useIDEHandlers(mockState));
 
-      await result.current.handleFindInFilesNavigate('/p/other.md', 7);
+      await result.current.openLocation(location);
 
       expect(mockState.openTab).toHaveBeenCalledWith(
-        expect.objectContaining({ path: '/p/other.md' })
+        expect.objectContaining({ path: '/p/other.ts' })
       );
-      expect(mockReadFile).toHaveBeenCalledWith('/p/other.md');
-      expect(mockState.setScrollToLine).toHaveBeenCalledWith(7);
+      expect(mockState.jumpTo).toHaveBeenCalledExactlyOnceWith(place);
     });
 
-    it('jumps straight to the line without reloading when the file is already open', async () => {
+    it('leaves reading the file to the loader of the active tab', async () => {
+      mockActiveTabId = null;
+      openingTabs();
+      const { result } = renderHook(() => useIDEHandlers(mockState));
+
+      await result.current.openLocation(location);
+
+      expect(mockReadFile).not.toHaveBeenCalled();
+    });
+
+    it('jumps in the file that is already shown without opening it again', async () => {
       mockActiveTabId = '/p/notes.md';
       const { result } = renderHook(() => useIDEHandlers(mockState));
 
-      await result.current.handleFindInFilesNavigate('/p/notes.md', 3);
+      await result.current.openLocation({ path: '/p/notes.md', line: 3 });
 
       expect(mockState.openTab).not.toHaveBeenCalled();
-      expect(mockReadFile).not.toHaveBeenCalled();
-      expect(mockState.setScrollToLine).toHaveBeenCalledWith(3);
+      expect(mockState.jumpTo).toHaveBeenCalledExactlyOnceWith({ path: '/p/notes.md', line: 3 });
+    });
+
+    it('jumps nowhere when the file did not become the active tab', async () => {
+      // The switch was refused, or the user went on to a third file meanwhile.
+      mockActiveTabId = '/p/notes.md';
+      const { result } = renderHook(() => useIDEHandlers(mockState));
+
+      await result.current.openLocation(location);
+
+      expect(mockState.jumpTo).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('whose text the editor holds', () => {
+    it('says so once the file of the active tab is loaded', async () => {
+      mockActiveTabId = '/project/notes.md';
+      let arrive!: (text: string) => void;
+      mockReadFile.mockReturnValue(new Promise((resolve) => (arrive = resolve)));
+      const { result } = renderHook(() => useIDEHandlers(mockState));
+
+      const loading = result.current.loadTabContent('/project/notes.md');
+      await Promise.resolve();
+      expect(mockState.setEditorContentPath).not.toHaveBeenCalled();
+
+      arrive('# Notes');
+      await loading;
+      expect(mockState.setEditorContentPath).toHaveBeenCalledExactlyOnceWith('/project/notes.md');
+      expect(vi.mocked(mockState.setEditorContent).mock.invocationCallOrder[0]).toBeLessThan(
+        vi.mocked(mockState.setEditorContentPath).mock.invocationCallOrder[0]
+      );
+    });
+
+    it('says nothing for a file the user has left before it arrived', async () => {
+      mockActiveTabId = '/project/other.md';
+      mockReadFile.mockResolvedValue('# Stale');
+      const { result } = renderHook(() => useIDEHandlers(mockState));
+
+      await result.current.loadTabContent('/project/notes.md');
+
+      expect(mockState.setEditorContentPath).not.toHaveBeenCalled();
+    });
+
+    it('says so for a file that could not be read too: its tab shows an empty text', async () => {
+      mockActiveTabId = '/project/gone.md';
+      mockReadFile.mockRejectedValue(new Error('no such file'));
+      const { result } = renderHook(() => useIDEHandlers(mockState));
+
+      await result.current.loadTabContent('/project/gone.md');
+
+      expect(mockState.setEditorContent).toHaveBeenCalledWith('');
+      expect(mockState.setEditorContentPath).toHaveBeenCalledExactlyOnceWith('/project/gone.md');
+    });
+  });
+
+  describe('code navigation commands', () => {
+    // Which name the caret is on is the editor's business; here only the wiring counts.
+    const navigate = vi.fn();
+
+    beforeEach(() => navigate.mockReset());
+    afterEach(() => registerCodeNavigator(null));
+
+    it.each([
+      ['code.go-to-declaration', 'declarations'],
+      ['code.find-usages', 'usages'],
+    ])('%s asks the open editor for the %s of the name under its caret', (id, kind) => {
+      registerCodeNavigator(navigate.mockReturnValue(true));
+      const { result } = renderHook(() => useIDEHandlers(mockState));
+
+      result.current.commands.find((c) => c.id === id)!.action();
+
+      expect(navigate).toHaveBeenCalledExactlyOnceWith(kind);
+      expect(mockShowToast).not.toHaveBeenCalled();
+    });
+
+    it('says what is needed when there is no name to ask about', () => {
+      registerCodeNavigator(navigate.mockReturnValue(false));
+      const { result } = renderHook(() => useIDEHandlers(mockState));
+
+      result.current.commands.find((c) => c.id === 'code.find-usages')!.action();
+
+      expect(mockShowToast).toHaveBeenCalledWith(expect.stringContaining('Shift+F12'), 'info');
+    });
+
+    it('says what is needed when no code file is open', () => {
+      const { result } = renderHook(() => useIDEHandlers(mockState));
+
+      result.current.commands.find((c) => c.id === 'code.go-to-declaration')!.action();
+
+      expect(mockShowToast).toHaveBeenCalledWith(expect.stringContaining('F12'), 'info');
+    });
+  });
+
+  describe('the Auric Atlas command', () => {
+    const toggle = () =>
+      renderHook(() => useIDEHandlers(mockState))
+        .result.current.commands.find((c) => c.id === 'code.toggle-atlas')!
+        .action();
+
+    beforeEach(() => {
+      mockAtlasOpen = false;
+      mockSetAtlasOpen.mockReset();
+    });
+    afterEach(() => registerCodeNavigator(null));
+
+    it('opens the panel beside an open code file', () => {
+      registerCodeNavigator(() => true);
+
+      toggle();
+
+      expect(mockSetAtlasOpen).toHaveBeenCalledExactlyOnceWith(true);
+      expect(mockShowToast).not.toHaveBeenCalled();
+    });
+
+    it('closes the panel when it is open', () => {
+      mockAtlasOpen = true;
+      registerCodeNavigator(() => true);
+
+      toggle();
+
+      expect(mockSetAtlasOpen).toHaveBeenCalledExactlyOnceWith(false);
+    });
+
+    it('says where the panel shows when no code file is open, and opens it for the next one', () => {
+      toggle();
+
+      expect(mockSetAtlasOpen).toHaveBeenCalledExactlyOnceWith(true);
+      expect(mockShowToast).toHaveBeenCalledExactlyOnceWith(
+        'Auric Atlas shows beside a code file. Open one to see the map.',
+        'info'
+      );
+    });
+
+    it('closes without a word when no code file is open', () => {
+      mockAtlasOpen = true;
+
+      toggle();
+
+      expect(mockSetAtlasOpen).toHaveBeenCalledExactlyOnceWith(false);
+      expect(mockShowToast).not.toHaveBeenCalled();
     });
   });
 

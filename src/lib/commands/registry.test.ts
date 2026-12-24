@@ -63,6 +63,27 @@ describe('defaultCommands', () => {
     expect(findRefs!.shortcut).toBe('Alt+F7');
   });
 
+  it('offers code navigation beside the Markdown command that shares its keys', () => {
+    const byId = new Map(defaultCommands.map((c) => [c.id, c]));
+    expect(byId.get('code.go-to-declaration')).toMatchObject({
+      label: 'Go to Declaration',
+      shortcut: 'F12',
+    });
+    expect(byId.get('code.find-usages')).toMatchObject({
+      label: 'Find Usages',
+      shortcut: '⇧F12',
+    });
+    // In a file without a project the answers stay inside the file, so neither is project-gated.
+    expect(byId.get('code.find-usages')!.requiresProject).toBeFalsy();
+    expect(byId.get('markdown.find-references')!.label).toBe('Find All References');
+  });
+
+  it('offers Auric Atlas in the View menu, with or without a project', () => {
+    const atlas = defaultCommands.find((c) => c.id === 'code.toggle-atlas');
+    expect(atlas).toMatchObject({ label: 'Toggle Auric Atlas', category: 'view' });
+    expect(atlas!.requiresProject).toBeFalsy();
+  });
+
   it('labels agent.deploy as Start Agent without renaming the id', () => {
     const cmd = defaultCommands.find((c) => c.id === 'agent.deploy');
     expect(cmd).toBeDefined();

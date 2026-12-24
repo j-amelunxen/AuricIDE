@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ContextMenu } from './ContextMenu';
@@ -216,6 +216,40 @@ describe('ContextMenu', () => {
     expect(screen.getByRole('menuitem', { name: 'Three' })).toHaveFocus();
     await user.keyboard('{Home}');
     expect(screen.getByRole('menuitem', { name: 'One' })).toHaveFocus();
+  });
+
+  it('closes on Tab from an item, and keeps the focus from moving on to the page', () => {
+    const onClose = vi.fn();
+    render(<ContextMenu x={0} y={0} options={options} onClose={onClose} />);
+    const first = screen.getByRole('menuitem', { name: 'Red' });
+    expect(first).toHaveFocus();
+
+    const tab = createEvent.keyDown(first, { key: 'Tab' });
+    fireEvent(first, tab);
+
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(tab.defaultPrevented).toBe(true);
+  });
+
+  it('leaves Tab alone in a field above the items: it is the way from the field to them', () => {
+    const onClose = vi.fn();
+    render(
+      <ContextMenu
+        x={0}
+        y={0}
+        options={options}
+        onClose={onClose}
+        preface={<input aria-label="Badge" />}
+      />
+    );
+    const field = screen.getByRole('textbox', { name: 'Badge' });
+    expect(field).toHaveFocus();
+
+    const tab = createEvent.keyDown(field, { key: 'Tab' });
+    fireEvent(field, tab);
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(tab.defaultPrevented).toBe(false);
   });
 
   it('gives focus back to what opened it when it closes', () => {

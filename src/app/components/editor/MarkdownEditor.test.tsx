@@ -1,4 +1,12 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockEditorState = vi.hoisted(() => ({
@@ -7,8 +15,11 @@ const mockEditorState = vi.hoisted(() => ({
   dispatched: [] as Array<{ annotations?: unknown }>,
   domHandlers: {} as Record<string, (event: FocusEvent) => boolean>,
   keys: [] as Array<{ key: string; run: () => boolean }>,
+  /** The word the mocked editor reports at any position. */
+  word: null as { from: number; to: number } | null,
 }));
 import { MarkdownEditor } from './MarkdownEditor';
+import { navigateFromCaret } from '@/lib/codeNavigation/activeNavigator';
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn().mockResolvedValue(null),
@@ -39,6 +50,55 @@ vi.mock('@/lib/editor/markdownLinkExtension', () => ({
   markdownLinkExtension: [],
   openMarkdownLink: () => false,
   openMarkdownPathFacet: { of: () => [] },
+}));
+
+const mockCodeNavigation = vi.hoisted(() => ({
+  languages: [] as string[],
+  host: undefined as
+    | {
+        projectRoot: () => string | null;
+        indexState: () => string;
+        filePath: () => string | null;
+        showMenu: (menu: { x: number; y: number; pos: number }) => void;
+        showResults: (results: unknown) => void;
+        followsAtlas: () => boolean;
+        showAtlas: (answer: unknown) => void;
+      }
+    | undefined,
+  run: vi.fn(() => true),
+  showInAtlas: vi.fn(() => true),
+  /** Where the name under the pointer starts, as the extension reads it. */
+  nameUnderPointer: null as number | null,
+  reveal: vi.fn(),
+}));
+/** The props the editor last gave the panel, which is tested on its own. */
+const mockAtlas = vi.hoisted(() => ({ props: null as Record<string, unknown> | null }));
+vi.mock('@/app/components/atlas/AtlasPanel', () => ({
+  AtlasPanel: (props: Record<string, unknown>) => {
+    mockAtlas.props = props;
+    return <div data-testid="atlas-panel" />;
+  },
+}));
+vi.mock('./MarkdownPreview', () => ({
+  MarkdownPreview: ({ content }: { content: string }) => (
+    <div data-testid="markdown-preview">{content}</div>
+  ),
+}));
+vi.mock('@/lib/tauri/codeNavigation', () => ({
+  codeLanguages: async () => mockCodeNavigation.languages,
+}));
+vi.mock('@/lib/editor/codeNavigationExtension', () => ({
+  codeNavigationExtension: (host: typeof mockCodeNavigation.host) => {
+    mockCodeNavigation.host = host;
+    return 'code-navigation-ext';
+  },
+  runCodeNavigation: mockCodeNavigation.run,
+  showInAtlas: mockCodeNavigation.showInAtlas,
+  nameStartUnder: () => mockCodeNavigation.nameUnderPointer,
+}));
+vi.mock('@/lib/editor/revealLocation', () => ({
+  revealLocation: mockCodeNavigation.reveal,
+  isRevealedLocation: (update: { revealed?: boolean }) => update.revealed === true,
 }));
 
 vi.mock('@/lib/store/devSubscriptionMonitor', () => ({
@@ -193,6 +253,11 @@ const mockStoreState = vi.hoisted(() => ({
   blameByPath: {} as Record<string, unknown[]>,
   loadBlame: vi.fn(async () => {}),
   toggleBlame: vi.fn(),
+  rootPath: null as string | null,
+  codeIndexStatus: null as { state: string } | null,
+  setSymbolResults: vi.fn(),
+  atlasOpen: false,
+  setAtlasOpen: vi.fn(),
   setDiffTab: vi.fn(),
   openTab: vi.fn(),
   showToast: vi.fn(),
@@ -217,6 +282,11 @@ vi.mock('@/lib/store', () => {
     blameByPath: mockStoreState.blameByPath,
     loadBlame: mockStoreState.loadBlame,
     toggleBlame: mockStoreState.toggleBlame,
+    rootPath: mockStoreState.rootPath,
+    codeIndexStatus: mockStoreState.codeIndexStatus,
+    setSymbolResults: mockStoreState.setSymbolResults,
+    atlasOpen: mockStoreState.atlasOpen,
+    setAtlasOpen: mockStoreState.setAtlasOpen,
     setDiffTab: mockStoreState.setDiffTab,
     openTab: mockStoreState.openTab,
     showToast: mockStoreState.showToast,
@@ -242,8 +312,10 @@ vi.mock('@codemirror/view', () => {
     state = {
       doc: { toString: () => 'mock content', length: 12, lineAt: () => ({ number: 1 }) },
       selection: { main: { head: 0 } },
+      wordAt: () => mockEditorState.word,
     };
     coordsAtPos = () => ({ left: 15, bottom: 20 });
+    posAtCoords = () => 9;
 
     static updateListener = {
       of: (fn: (u: unknown) => void) => {
@@ -331,8 +403,8 @@ vi.mock('@codemirror/state', () => ({
     of() {
       return [];
     }
-    reconfigure() {
-      return [];
+    reconfigure(content: unknown) {
+      return { reconfigured: content };
     }
   },
   Facet: {
@@ -380,6 +452,15 @@ describe('MarkdownEditor', () => {
     mockStoreState.blameByPath = {};
     mockGetGitDiff.mockResolvedValue('');
     mockGitBlame.mockResolvedValue([]);
+    mockStoreState.rootPath = null;
+    mockStoreState.atlasOpen = false;
+    mockStoreState.codeIndexStatus = null;
+    mockAtlas.props = null;
+    localStorage.clear();
+    mockCodeNavigation.languages = [];
+    mockEditorState.dispatched.length = 0;
+    mockEditorState.word = null;
+    mockCodeNavigation.nameUnderPointer = null;
   });
 
   it('renders the editor container', () => {
@@ -584,12 +665,15 @@ describe('MarkdownEditor', () => {
       expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
 
-    it('dismisses the editor context menu on an outside click', () => {
+    it('dismisses the editor context menu on an outside click', async () => {
       mockStoreState.repos = [ROOT_REPO];
       render(<MarkdownEditor content="# Hello" filePath="/proj/note.md" />);
       const editor = screen.getByTestId('markdown-editor');
       fireEvent.contextMenu(editor, { clientX: 60, clientY: 30 });
       expect(screen.getByRole('menu')).toBeInTheDocument();
+      // The menu takes presses from the turn after the one that opened it.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      fireEvent.mouseDown(editor);
       fireEvent.click(editor);
       expect(screen.queryByRole('menu')).not.toBeInTheDocument();
       expect(mockStoreState.toggleBlame).not.toHaveBeenCalled();
@@ -663,6 +747,637 @@ describe('MarkdownEditor', () => {
       fireEvent.click(screen.getByRole('menuitem', { name: 'Open Blamed Revision' }));
       await waitFor(() => {
         expect(mockGetGitDiffCommit).toHaveBeenCalledWith('/proj', 'abc1234', 'note.md');
+      });
+    });
+  });
+
+  describe('jump to a location', () => {
+    const file = { content: 'code', filePath: '/proj/sum.ts' };
+    const jump = { path: '/proj/sum.ts', line: 2, column: 7, length: 5 };
+
+    it('makes a jump that waits for its file, and says that it is made', () => {
+      const onJumpDone = vi.fn();
+      render(<MarkdownEditor {...file} pendingJump={jump} onJumpDone={onJumpDone} />);
+
+      expect(mockCodeNavigation.reveal).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ dom: expect.anything() }),
+        jump
+      );
+      expect(onJumpDone).toHaveBeenCalledExactlyOnceWith(jump);
+    });
+
+    it('jumps again for the same place, and not again for an unrelated render', () => {
+      const { rerender } = render(<MarkdownEditor {...file} pendingJump={jump} />);
+
+      rerender(<MarkdownEditor {...file} pendingJump={jump} onChange={vi.fn()} />);
+      rerender(<MarkdownEditor {...file} pendingJump={jump} onJumpDone={vi.fn()} />);
+      expect(mockCodeNavigation.reveal).toHaveBeenCalledTimes(1);
+
+      rerender(<MarkdownEditor {...file} pendingJump={{ ...jump }} />);
+      expect(mockCodeNavigation.reveal).toHaveBeenCalledTimes(2);
+    });
+
+    it('waits until the text on screen is that of the file', () => {
+      const onJumpDone = vi.fn();
+      const waiting = { ...file, pendingJump: jump, onJumpDone };
+      // The tab is the new file already; the text is still the last file's.
+      const { rerender } = render(
+        <MarkdownEditor {...waiting} content="old text" contentPath="/proj/last.ts" />
+      );
+      expect(mockCodeNavigation.reveal).not.toHaveBeenCalled();
+      expect(onJumpDone).not.toHaveBeenCalled();
+
+      rerender(<MarkdownEditor {...waiting} contentPath="/proj/sum.ts" />);
+      expect(mockCodeNavigation.reveal).toHaveBeenCalledExactlyOnceWith(expect.anything(), jump);
+      expect(onJumpDone).toHaveBeenCalledExactlyOnceWith(jump);
+      // The text was put in before the jump was made in it.
+      const replaced = mockEditorState.dispatched.findIndex(
+        (tr) => (tr as { changes?: { insert?: string } }).changes?.insert === 'code'
+      );
+      expect(replaced).toBeGreaterThanOrEqual(0);
+    });
+
+    it('leaves a jump for another file alone', () => {
+      const onJumpDone = vi.fn();
+      render(
+        <MarkdownEditor
+          {...file}
+          pendingJump={{ ...jump, path: '/proj/other.ts' }}
+          onJumpDone={onJumpDone}
+        />
+      );
+
+      expect(mockCodeNavigation.reveal).not.toHaveBeenCalled();
+      expect(onJumpDone).not.toHaveBeenCalled();
+    });
+
+    it('shows no selection menu for the name a jump selected', () => {
+      render(<MarkdownEditor content="code" filePath="/proj/sum.ts" onSelectionSpawn={vi.fn()} />);
+      const selectionUpdate = (revealed: boolean) => ({
+        revealed,
+        docChanged: false,
+        selectionSet: true,
+        transactions: [],
+        state: {
+          doc: { lineAt: () => ({ number: 1, from: 0 }), sliceString: () => 'total' },
+          selection: { main: { head: 5, empty: false, from: 0, to: 5 } },
+        },
+      });
+
+      act(() => mockEditorState.onUpdate?.(selectionUpdate(true)));
+      expect(screen.queryByRole('button', { name: /spawn agent/i })).not.toBeInTheDocument();
+
+      act(() => mockEditorState.onUpdate?.(selectionUpdate(false)));
+      expect(screen.getByRole('button', { name: /spawn agent/i })).toBeInTheDocument();
+    });
+  });
+
+  describe('code navigation', () => {
+    const turnedOn = () =>
+      mockEditorState.dispatched
+        .flatMap((tr) => [(tr as { effects?: unknown }).effects].flat())
+        .filter((effect) => (effect as { reconfigured?: unknown })?.reconfigured !== undefined)
+        .some(
+          (effect) => (effect as { reconfigured: unknown }).reconfigured === 'code-navigation-ext'
+        );
+    const renderCode = async (props: Partial<Parameters<typeof MarkdownEditor>[0]> = {}) => {
+      mockCodeNavigation.languages = ['ts', 'tsx'];
+      const view = render(<MarkdownEditor content="code" filePath="/proj/sum.ts" {...props} />);
+      await waitFor(() => expect(turnedOn()).toBe(true));
+      return view;
+    };
+
+    it('is on for a file type the backend lists', async () => {
+      await renderCode();
+    });
+
+    it('stays off for a file type the backend does not list', async () => {
+      mockCodeNavigation.languages = ['ts', 'tsx'];
+      render(<MarkdownEditor content="# Hello" filePath="/proj/note.md" />);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(turnedOn()).toBe(false);
+    });
+
+    it('stays off in browser mode, where no file type is listed', async () => {
+      render(<MarkdownEditor content="code" filePath="/proj/sum.ts" />);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(turnedOn()).toBe(false);
+    });
+
+    it('answers the navigation commands from its caret while a code file is open', async () => {
+      const { rerender } = await renderCode();
+
+      expect(navigateFromCaret('usages')).toBe(true);
+      expect(mockCodeNavigation.run).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ dom: expect.anything() }),
+        'usages'
+      );
+
+      rerender(<MarkdownEditor content="# Hello" filePath="/proj/note.md" />);
+      expect(navigateFromCaret('usages')).toBe(false);
+      expect(mockCodeNavigation.run).toHaveBeenCalledOnce();
+    });
+
+    it('tells the extension whose text it holds, and nothing while a file is loading', async () => {
+      const { rerender } = await renderCode({ contentPath: '/proj/sum.ts' });
+      expect(mockCodeNavigation.host!.filePath()).toBe('/proj/sum.ts');
+
+      // The tab is the next file; its text has not arrived.
+      rerender(
+        <MarkdownEditor content="code" filePath="/proj/next.ts" contentPath="/proj/sum.ts" />
+      );
+      expect(mockCodeNavigation.host!.filePath()).toBeNull();
+
+      rerender(
+        <MarkdownEditor content="next" filePath="/proj/next.ts" contentPath="/proj/next.ts" />
+      );
+      expect(mockCodeNavigation.host!.filePath()).toBe('/proj/next.ts');
+    });
+
+    it("takes the text to be the file's where nobody says whose it is", async () => {
+      await renderCode();
+      expect(mockCodeNavigation.host!.filePath()).toBe('/proj/sum.ts');
+    });
+
+    it('tells the extension which project is open', async () => {
+      await renderCode();
+      expect(mockCodeNavigation.host!.projectRoot()).toBeNull();
+      mockStoreState.rootPath = '/proj';
+      expect(mockCodeNavigation.host!.projectRoot()).toBe('/proj');
+    });
+
+    it('offers the three actions at the pointer when the extension asks for the menu', async () => {
+      await renderCode();
+      act(() => mockCodeNavigation.host!.showMenu({ x: 140, y: 60, pos: 87 }));
+
+      const menu = screen.getByRole('menu', { name: 'Code navigation' });
+      expect(
+        within(menu)
+          .getAllByRole('menuitem')
+          .map((item) => item.textContent)
+      ).toEqual(['Go to Declaration', 'Find Usages', 'Show in Auric Atlas']);
+      expect(menu.style.left).toBe('140px');
+      expect(menu.style.top).toBe('60px');
+    });
+
+    it.each([
+      ['Go to Declaration', 'declarations'],
+      ['Find Usages', 'usages'],
+    ])('runs %s for the pressed name and closes the menu', async (label, kind) => {
+      await renderCode();
+      act(() => mockCodeNavigation.host!.showMenu({ x: 140, y: 60, pos: 87 }));
+
+      fireEvent.click(screen.getByRole('menuitem', { name: label }));
+
+      expect(mockCodeNavigation.run).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ dom: expect.anything() }),
+        kind,
+        87
+      );
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it('puts the three actions into the editor menu for the name under the pointer', async () => {
+      mockStoreState.repos = [ROOT_REPO];
+      mockCodeNavigation.nameUnderPointer = 7;
+      await renderCode();
+
+      const rightClick = createEvent.contextMenu(screen.getByTestId('markdown-editor'));
+      fireEvent(screen.getByTestId('markdown-editor'), rightClick);
+      expect(rightClick.defaultPrevented).toBe(true);
+      const items = within(screen.getByRole('menu', { name: 'Editor actions' })).getAllByRole(
+        'menuitem'
+      );
+      expect(items.map((item) => item.textContent)).toEqual([
+        'Go to Declaration',
+        'Find Usages',
+        'Show in Auric Atlas',
+        'Blame',
+      ]);
+      expect(screen.getByRole('separator')).toBeInTheDocument();
+
+      fireEvent.click(items[1]);
+      expect(mockCodeNavigation.run).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        'usages',
+        7
+      );
+    });
+
+    it('offers only blame where the pointer is beside a name', async () => {
+      mockStoreState.repos = [ROOT_REPO];
+      // The nearest word is at 7; the pointer is in the empty space after the line.
+      mockEditorState.word = { from: 7, to: 12 };
+      mockCodeNavigation.nameUnderPointer = null;
+      await renderCode();
+
+      fireEvent.contextMenu(screen.getByTestId('markdown-editor'));
+
+      expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Blame']);
+    });
+
+    it('offers the actions for the name at the caret when the menu is asked for by key', async () => {
+      mockStoreState.repos = [ROOT_REPO];
+      mockEditorState.word = { from: 7, to: 12 };
+      await renderCode();
+
+      fireEvent.keyDown(screen.getByTestId('markdown-editor'), { key: 'F10', shiftKey: true });
+
+      expect(screen.getAllByRole('menuitem')).toHaveLength(4);
+    });
+
+    it('leaves the right-click to the system in a file without blame, also on a name', async () => {
+      mockEditorState.word = { from: 7, to: 12 };
+      mockCodeNavigation.nameUnderPointer = 7;
+      await renderCode();
+      const editor = screen.getByTestId('markdown-editor');
+
+      const rightClick = createEvent.contextMenu(editor);
+      fireEvent(editor, rightClick);
+      const menuKey = createEvent.keyDown(editor, { key: 'ContextMenu' });
+      fireEvent(editor, menuKey);
+
+      expect(rightClick.defaultPrevented).toBe(false);
+      expect(menuKey.defaultPrevented).toBe(false);
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it('shows one menu at a time when a press is followed by a context menu event', async () => {
+      mockStoreState.repos = [ROOT_REPO];
+      mockCodeNavigation.nameUnderPointer = 7;
+      await renderCode();
+
+      act(() => mockCodeNavigation.host!.showMenu({ x: 140, y: 60, pos: 7 }));
+      fireEvent.contextMenu(screen.getByTestId('markdown-editor'));
+      expect(screen.getByRole('menu')).toHaveAccessibleName('Editor actions');
+
+      act(() => mockCodeNavigation.host!.showMenu({ x: 140, y: 60, pos: 7 }));
+      expect(screen.getByRole('menu')).toHaveAccessibleName('Code navigation');
+    });
+
+    it('drops the menu when another file takes the editor', async () => {
+      const { rerender } = await renderCode();
+      act(() => mockCodeNavigation.host!.showMenu({ x: 140, y: 60, pos: 87 }));
+
+      rerender(<MarkdownEditor content="other" filePath="/proj/other.ts" />);
+
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it('jumps to a single declaration and lists everything else', async () => {
+      const onOpenLocation = vi.fn();
+      await renderCode({ onOpenLocation });
+      const declaration = { path: '/proj/sum.ts', line: 2, column: 7, length: 5, lineText: '' };
+
+      mockCodeNavigation.host!.showResults({
+        kind: 'declarations',
+        name: 'total',
+        locations: [declaration],
+      });
+      expect(onOpenLocation).toHaveBeenCalledExactlyOnceWith(declaration);
+      expect(mockStoreState.setSymbolResults).not.toHaveBeenCalled();
+
+      const nothing = { kind: 'usages', name: 'total', locations: [] };
+      mockCodeNavigation.host!.showResults(nothing);
+      expect(mockStoreState.setSymbolResults).toHaveBeenCalledExactlyOnceWith(nothing);
+    });
+
+    it('marks usages that arrive while the project is still being scanned', async () => {
+      await renderCode();
+      const usages = { kind: 'usages', name: 'total', locations: [] };
+      mockStoreState.codeIndexStatus = { state: 'scanning' };
+      try {
+        mockCodeNavigation.host!.showResults(usages);
+        expect(mockStoreState.setSymbolResults).toHaveBeenCalledExactlyOnceWith({
+          ...usages,
+          whileIndexing: true,
+        });
+      } finally {
+        mockStoreState.codeIndexStatus = null;
+      }
+    });
+
+    it('tells the extension how far the project scan is', async () => {
+      await renderCode();
+      expect(mockCodeNavigation.host!.indexState()).toBe('none');
+
+      mockStoreState.codeIndexStatus = { state: 'scanning' };
+      expect(mockCodeNavigation.host!.indexState()).toBe('scanning');
+
+      mockStoreState.codeIndexStatus = { state: 'ready' };
+      expect(mockCodeNavigation.host!.indexState()).toBe('ready');
+    });
+  });
+
+  describe('the side of the split', () => {
+    it('gives the editor the whole room until something is shown beside it', () => {
+      render(<MarkdownEditor content="# Hello" filePath="/proj/note.md" />);
+
+      expect(screen.getByTestId('editor-split')).toContainElement(
+        screen.getByTestId('markdown-editor')
+      );
+      expect(screen.queryByRole('separator')).not.toBeInTheDocument();
+    });
+
+    it('shows the Markdown preview beside the editor, behind one divider', () => {
+      render(<MarkdownEditor content="# Hello" filePath="/proj/note.md" />);
+
+      fireEvent.click(screen.getByTestId('preview-toggle'));
+      expect(screen.getByTestId('markdown-preview')).toHaveTextContent('# Hello');
+      expect(screen.getByRole('separator', { name: 'Resize preview' })).toBeInTheDocument();
+      expect(screen.getByTestId('preview-toggle')).toHaveTextContent('Hide Preview');
+
+      fireEvent.click(screen.getByTestId('preview-toggle'));
+      expect(screen.queryByTestId('markdown-preview')).not.toBeInTheDocument();
+      expect(screen.queryByRole('separator')).not.toBeInTheDocument();
+    });
+
+    it('keeps the editor that is there when the preview opens', () => {
+      render(<MarkdownEditor content="# Hello" filePath="/proj/note.md" />);
+      const editor = screen.getByTestId('cm-editor');
+
+      fireEvent.click(screen.getByTestId('preview-toggle'));
+
+      expect(screen.getByTestId('cm-editor')).toBe(editor);
+    });
+  });
+
+  describe('Auric Atlas', () => {
+    const map = { symbol: { name: 'total', kind: 'variable' }, usedBy: [], mentions: [] };
+    const renderCode = async (props: Partial<Parameters<typeof MarkdownEditor>[0]> = {}) => {
+      mockCodeNavigation.languages = ['ts', 'tsx'];
+      const view = render(<MarkdownEditor content="code" filePath="/proj/sum.ts" {...props} />);
+      await waitFor(() => expect(mockCodeNavigation.host).toBeDefined());
+      return view;
+    };
+    const renderOpen = async (props: Partial<Parameters<typeof MarkdownEditor>[0]> = {}) => {
+      mockStoreState.atlasOpen = true;
+      const view = await renderCode(props);
+      await screen.findByTestId('atlas-panel');
+      return view;
+    };
+    const panel = () => mockAtlas.props as Record<string, (...args: unknown[]) => void>;
+
+    it('stays away while it is closed', async () => {
+      await renderCode();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(screen.queryByTestId('atlas-panel')).not.toBeInTheDocument();
+      expect(mockCodeNavigation.host!.followsAtlas()).toBe(false);
+      expect(mockCodeNavigation.showInAtlas).not.toHaveBeenCalled();
+    });
+
+    it('stands beside a code file while it is open, behind the divider of the split', async () => {
+      await renderOpen();
+
+      expect(screen.getByTestId('editor-split')).toContainElement(
+        screen.getByTestId('atlas-panel')
+      );
+      expect(screen.getByRole('separator', { name: 'Resize Auric Atlas' })).toBeInTheDocument();
+      expect(mockAtlas.props).toMatchObject({
+        view: null,
+        openPath: '/proj/sum.ts',
+        loading: false,
+        pinned: false,
+        indexing: false,
+      });
+    });
+
+    it('asks for the map of the name under the caret when it opens', async () => {
+      await renderOpen();
+
+      expect(mockCodeNavigation.showInAtlas).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ dom: expect.anything() })
+      );
+      expect(mockCodeNavigation.host!.followsAtlas()).toBe(true);
+    });
+
+    it('is not shown beside a file without code navigation', async () => {
+      mockStoreState.atlasOpen = true;
+      mockCodeNavigation.languages = ['ts', 'tsx'];
+      render(<MarkdownEditor content="# Hello" filePath="/proj/note.md" />);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(screen.queryByTestId('atlas-panel')).not.toBeInTheDocument();
+    });
+
+    it('shows a map as soon as the extension hands one over', async () => {
+      await renderOpen();
+
+      act(() => mockCodeNavigation.host!.showAtlas('loading'));
+      expect(mockAtlas.props).toMatchObject({ view: null, loading: true });
+
+      act(() => mockCodeNavigation.host!.showAtlas(map));
+      expect(mockAtlas.props).toMatchObject({ view: map, loading: false });
+    });
+
+    it('keeps the last map where the caret is on no symbol', async () => {
+      await renderOpen();
+      act(() => mockCodeNavigation.host!.showAtlas(map));
+
+      act(() => mockCodeNavigation.host!.showAtlas('loading'));
+      act(() => mockCodeNavigation.host!.showAtlas(null));
+
+      expect(mockAtlas.props).toMatchObject({ view: map, loading: false });
+    });
+
+    it('stops following the caret while the map is pinned, and catches up when unpinned', async () => {
+      await renderOpen();
+      mockCodeNavigation.showInAtlas.mockClear();
+
+      act(() => panel().onTogglePin());
+      expect(mockAtlas.props).toMatchObject({ pinned: true });
+      expect(mockCodeNavigation.host!.followsAtlas()).toBe(false);
+      expect(mockCodeNavigation.showInAtlas).not.toHaveBeenCalled();
+
+      act(() => panel().onTogglePin());
+      expect(mockAtlas.props).toMatchObject({ pinned: false });
+      expect(mockCodeNavigation.host!.followsAtlas()).toBe(true);
+      expect(mockCodeNavigation.showInAtlas).toHaveBeenCalledOnce();
+    });
+
+    it('closes from its own button', async () => {
+      await renderOpen();
+      panel().onClose();
+      expect(mockStoreState.setAtlasOpen).toHaveBeenCalledExactlyOnceWith(false);
+    });
+
+    it('opens the place of a box through the jump of the editor', async () => {
+      const onOpenLocation = vi.fn();
+      await renderOpen({ onOpenLocation });
+      const place = { path: '/proj/other.ts', line: 2, column: 7, length: 5, lineText: '' };
+
+      panel().onOpenLocation(place);
+
+      expect(onOpenLocation).toHaveBeenCalledExactlyOnceWith(place);
+    });
+
+    it('lists what a large map leaves out in the results dialog', async () => {
+      await renderOpen();
+      const rest = { kind: 'usages', name: 'total', locations: [] };
+
+      panel().onShowList(rest);
+
+      expect(mockStoreState.setSymbolResults).toHaveBeenCalledExactlyOnceWith(rest);
+    });
+
+    it('tells the panel the project', async () => {
+      mockStoreState.rootPath = '/proj';
+      await renderOpen();
+
+      expect(mockAtlas.props).toMatchObject({ rootPath: '/proj' });
+    });
+
+    describe('during the project scan', () => {
+      /** The scan moves on, and the editor is drawn again as a store change would do it. */
+      const scan = (state: string, { rerender }: Awaited<ReturnType<typeof renderOpen>>) => {
+        mockStoreState.codeIndexStatus = { state };
+        rerender(<MarkdownEditor content="code" filePath="/proj/sum.ts" />);
+      };
+      const arrives = (answer: unknown) => act(() => mockCodeNavigation.host!.showAtlas(answer));
+
+      it('notes on a map that it arrived during the scan', async () => {
+        mockStoreState.codeIndexStatus = { state: 'scanning' };
+        await renderOpen();
+        expect(mockAtlas.props).toMatchObject({ view: null, indexing: false });
+
+        arrives(map);
+
+        expect(mockAtlas.props).toMatchObject({ view: map, indexing: true });
+      });
+
+      it('leaves a map from before the scan without the note', async () => {
+        const editor = await renderOpen();
+        arrives(map);
+
+        scan('scanning', editor);
+
+        expect(mockAtlas.props).toMatchObject({ view: map, indexing: false });
+      });
+
+      it('asks again once when the scan ends, and the new map has no note', async () => {
+        mockStoreState.codeIndexStatus = { state: 'scanning' };
+        const editor = await renderOpen();
+        arrives(map);
+        mockCodeNavigation.showInAtlas.mockClear();
+
+        scan('scanning', editor);
+        expect(mockCodeNavigation.showInAtlas).not.toHaveBeenCalled();
+
+        scan('ready', editor);
+        // No place asked by hand: the map is asked for at the caret.
+        expect(mockCodeNavigation.showInAtlas).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ dom: expect.anything() }),
+          undefined
+        );
+        // Until the new map is in, the old one is still the incomplete one.
+        arrives('loading');
+        expect(mockAtlas.props).toMatchObject({ view: map, indexing: true });
+
+        const complete = { ...map, usedBy: [{ path: '/proj/other.ts', locations: [] }] };
+        arrives(complete);
+        scan('ready', editor);
+
+        expect(mockAtlas.props).toMatchObject({ view: complete, indexing: false });
+        expect(mockCodeNavigation.showInAtlas).toHaveBeenCalledOnce();
+      });
+
+      it('keeps the note where the caret is on no symbol after the scan', async () => {
+        mockStoreState.codeIndexStatus = { state: 'scanning' };
+        const editor = await renderOpen();
+        arrives(map);
+
+        scan('ready', editor);
+        arrives('loading');
+        arrives(null);
+
+        expect(mockAtlas.props).toMatchObject({ view: map, loading: false, indexing: true });
+      });
+
+      it('does not ask when the scan ends and the map is from before it', async () => {
+        const editor = await renderOpen();
+        arrives(map);
+        mockCodeNavigation.showInAtlas.mockClear();
+
+        scan('scanning', editor);
+        scan('ready', editor);
+
+        expect(mockCodeNavigation.showInAtlas).not.toHaveBeenCalled();
+      });
+
+      it('keeps a pinned map and its note when the scan ends', async () => {
+        mockStoreState.codeIndexStatus = { state: 'scanning' };
+        const editor = await renderOpen();
+        arrives(map);
+        act(() => panel().onTogglePin());
+        mockCodeNavigation.showInAtlas.mockClear();
+
+        scan('ready', editor);
+
+        expect(mockCodeNavigation.showInAtlas).not.toHaveBeenCalled();
+        expect(mockAtlas.props).toMatchObject({ view: map, pinned: true, indexing: true });
+
+        // Unpinned, it catches up with the caret as always: one question, not two.
+        act(() => panel().onTogglePin());
+        expect(mockCodeNavigation.showInAtlas).toHaveBeenCalledOnce();
+      });
+    });
+
+    it('marks the file the editor moved on to', async () => {
+      const { rerender } = await renderOpen();
+
+      rerender(<MarkdownEditor content="other" filePath="/proj/other.ts" />);
+
+      expect(mockAtlas.props).toMatchObject({ openPath: '/proj/other.ts' });
+    });
+
+    it('keeps the buttons of the editor out of the panel', async () => {
+      mockStoreState.repos = [ROOT_REPO];
+      await renderOpen();
+
+      const editorPane = screen.getByTestId('markdown-editor').parentElement!;
+      expect(editorPane).toContainElement(screen.getByTestId('blame-toggle'));
+      expect(editorPane).not.toContainElement(screen.getByTestId('atlas-panel'));
+    });
+
+    describe('"Show in Auric Atlas"', () => {
+      const choose = () => {
+        act(() => mockCodeNavigation.host!.showMenu({ x: 140, y: 60, pos: 87 }));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Show in Auric Atlas' }));
+      };
+
+      it('opens the panel and asks for the map of the pressed name', async () => {
+        const { rerender } = await renderCode();
+
+        choose();
+
+        expect(mockStoreState.setAtlasOpen).toHaveBeenCalledExactlyOnceWith(true);
+        expect(mockCodeNavigation.showInAtlas).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ dom: expect.anything() }),
+          87
+        );
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+
+        // The panel opening does not ask a second time, for the caret.
+        mockStoreState.atlasOpen = true;
+        rerender(<MarkdownEditor content="code" filePath="/proj/sum.ts" />);
+        await screen.findByTestId('atlas-panel');
+        expect(mockCodeNavigation.showInAtlas).toHaveBeenCalledOnce();
+      });
+
+      it('asks in the open panel without opening it again, also while it is pinned', async () => {
+        await renderOpen();
+        act(() => panel().onTogglePin());
+        mockCodeNavigation.showInAtlas.mockClear();
+
+        choose();
+
+        expect(mockStoreState.setAtlasOpen).not.toHaveBeenCalled();
+        expect(mockCodeNavigation.showInAtlas).toHaveBeenCalledExactlyOnceWith(
+          expect.anything(),
+          87
+        );
+        expect(mockAtlas.props).toMatchObject({ pinned: true });
       });
     });
   });

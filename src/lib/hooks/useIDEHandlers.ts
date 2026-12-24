@@ -15,6 +15,7 @@ import {
 import { useContextMenuOptions } from './ide/useContextMenuOptions';
 import { useStore } from '@/lib/store';
 import type { IDEState } from './ide/liveIDEState';
+import type { FileLocation } from '@/lib/ide/types';
 
 export { CONTEXT_BOUND_COMMANDS };
 
@@ -35,18 +36,31 @@ export function useIDEHandlers(state: IDEState) {
 
   // 3. Editor, autosave & scratchpads
   const editorAndScratch = useEditorAndScratchHandlers(state, handleFileSelect);
-  const { loadTabContent } = editorAndScratch;
+  const loadTabText = editorAndScratch.loadTabContent;
 
-  // Find-in-files navigation connects selection and tab content loading
-  const handleFindInFilesNavigate = useCallback(
-    async (path: string, line: number) => {
-      if (useStore.getState().activeTabId !== path) {
-        await handleFileSelect(path);
-        await loadTabContent(path);
-      }
-      state.setScrollToLine(line);
+  // The loader of the active tab, which also says whose text the editor holds
+  // once that tab's file is in: until then the tab is the new file and the
+  // text on screen still the last one's.
+  const loadTabContent = useCallback(
+    async (path: string) => {
+      await loadTabText(path);
+      if (useStore.getState().activeTabId === path) state.setEditorContentPath(path);
     },
-    [state, handleFileSelect, loadTabContent]
+    [state, loadTabText]
+  );
+
+  // Opens a place in a project file: Find in Files, Go to Declaration, Find
+  // Usages and Auric Atlas all end here. It shows the file and hands the jump
+  // to the editor, which makes it once the file's text is there. Reading the
+  // file is the business of the active tab's loader.
+  const openLocation = useCallback(
+    async ({ path, line, column, length }: FileLocation) => {
+      if (useStore.getState().activeTabId !== path) await handleFileSelect(path);
+      // Not shown after all: the switch was refused, or the user went on meanwhile.
+      if (useStore.getState().activeTabId !== path) return;
+      state.jumpTo({ path, line, column, length });
+    },
+    [state, handleFileSelect]
   );
 
   // 4. File mutations, creation, rename, move, delete
@@ -100,9 +114,10 @@ export function useIDEHandlers(state: IDEState) {
     setClipboard,
     ...treeRefresh,
     ...selection,
-    handleFindInFilesNavigate,
+    openLocation,
     ...fileMutations,
     ...editorAndScratch,
+    loadTabContent,
     ...gitActions,
     ...canvasAndTicket,
     ...agentAndCommands,

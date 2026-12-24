@@ -146,7 +146,7 @@ function OutlineSection({ state }: { state: IDEPageState }) {
       content={state.editorContent}
       cursorLine={cursorLine}
       isMarkdown={!state.activeTabId || isMarkdownPath(state.activeTabId)}
-      onHeadingClick={(line) => state.setScrollToLine(line)}
+      onHeadingClick={state.scrollToLine}
     />
   );
 }

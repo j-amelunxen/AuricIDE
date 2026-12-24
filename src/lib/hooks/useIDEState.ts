@@ -6,6 +6,7 @@ import type { FileTreeNode } from '@/lib/explorer/fileTree';
 import { type MindmapData } from '@/lib/mindmap/mindmapParser';
 import type { AgentInfo } from '@/lib/agents/types';
 import type { BottomTab } from '@/lib/ide/types';
+import { usePendingJump } from './ide/usePendingJump';
 import type { ExtraTerminal } from '@/lib/terminal/types';
 import type { SettingsCategory } from '@/lib/settings/types';
 
@@ -35,7 +36,9 @@ export function useIDEState() {
   const [bottomCollapsed, setBottomCollapsed] = useState(true);
   const [rightCollapsed, setRightCollapsed] = useState(false);
   const [fullscreenAgent, setFullscreenAgent] = useState<AgentInfo | null>(null);
-  const [scrollToLine, setScrollToLine] = useState<number | undefined>(undefined);
+  // The file `editorContent` was read from. It stays the last file's while the
+  // file of a newly shown tab loads, which is how the editor knows that time.
+  const [editorContentPath, setEditorContentPath] = useState<string | null>(null);
   const [linkGraphModalOpen, setLinkGraphModalOpen] = useState(false);
   const [bottomTab, setBottomTab] = useState<BottomTab>('terminal');
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
@@ -55,6 +58,14 @@ export function useIDEState() {
   const closeProject = useStore((s) => s.closeProject);
   const openTabs = useStore((s) => s.openTabs);
   const activeTabId = useStore((s) => s.activeTabId);
+  const { pendingJump, jumpTo, finishJump } = usePendingJump(activeTabId);
+  const scrollToLine = useCallback(
+    (line: number) => {
+      const path = useStore.getState().activeTabId;
+      if (path) jumpTo({ path, line });
+    },
+    [jumpTo]
+  );
   const openTab = useStore((s) => s.openTab);
   const closeTab = useStore((s) => s.closeTab);
   const closeOtherTabs = useStore((s) => s.closeOtherTabs);
@@ -102,6 +113,8 @@ export function useIDEState() {
   const setFileSelectorOpen = useStore((s) => s.setFileSelectorOpen);
   const findInFilesOpen = useStore((s) => s.findInFilesOpen);
   const setFindInFilesOpen = useStore((s) => s.setFindInFilesOpen);
+  const symbolResults = useStore((s) => s.symbolResults);
+  const setSymbolResults = useStore((s) => s.setSymbolResults);
   const spawnDialogOpen = useStore((s) => s.spawnDialogOpen);
   const setSpawnDialogOpen = useStore((s) => s.setSpawnDialogOpen);
   const importSpecDialogOpen = useStore((s) => s.importSpecDialogOpen);
@@ -249,8 +262,12 @@ export function useIDEState() {
     setRightCollapsed,
     fullscreenAgent,
     setFullscreenAgent,
+    editorContentPath,
+    setEditorContentPath,
+    pendingJump,
+    jumpTo,
+    finishJump,
     scrollToLine,
-    setScrollToLine,
     linkGraphModalOpen,
     setLinkGraphModalOpen,
     bottomTab,
@@ -316,6 +333,8 @@ export function useIDEState() {
     setFileSelectorOpen,
     findInFilesOpen,
     setFindInFilesOpen,
+    symbolResults,
+    setSymbolResults,
     spawnDialogOpen,
     setSpawnDialogOpen,
     importSpecDialogOpen,

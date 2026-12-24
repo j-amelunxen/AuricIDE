@@ -10,6 +10,7 @@ vi.mock('@codemirror/lang-javascript', () => ({
   javascript: (opts?: unknown) => ['js-ext', opts],
 }));
 vi.mock('@codemirror/lang-rust', () => ({ rust: () => ['rust-ext'] }));
+vi.mock('@codemirror/lang-go', () => ({ go: () => ['go-ext'] }));
 vi.mock('@codemirror/lang-python', () => ({ python: () => ['python-ext'] }));
 vi.mock('@codemirror/lang-html', () => ({ html: () => ['html-ext'] }));
 vi.mock('@codemirror/lang-css', () => ({ css: () => ['css-ext'] }));
@@ -166,6 +167,27 @@ describe('getLanguageExtension', () => {
 
   it('returns typescript for .ts files', () => {
     expect(getLanguageExtension('app.ts')).toEqual(['js-ext', { typescript: true }]);
+  });
+
+  it('reads JSX in .jsx and .tsx files, and only there', () => {
+    expect(getLanguageExtension('/src/View.jsx')).toEqual(['js-ext', { jsx: true }]);
+    expect(getLanguageExtension('/src/View.tsx')).toEqual([
+      'js-ext',
+      { typescript: true, jsx: true },
+    ]);
+    // In a .ts file `<T>value` is a type assertion, which the JSX grammar would misread.
+    expect(getLanguageExtension('/src/model.ts')).toEqual(['js-ext', { typescript: true }]);
+  });
+
+  it('highlights module-flavoured script files like their plain siblings', () => {
+    expect(getLanguageExtension('/tool.mjs')).toEqual(getLanguageExtension('/tool.js'));
+    expect(getLanguageExtension('/tool.cjs')).toEqual(getLanguageExtension('/tool.js'));
+    expect(getLanguageExtension('/tool.mts')).toEqual(getLanguageExtension('/tool.ts'));
+    expect(getLanguageExtension('/tool.cts')).toEqual(getLanguageExtension('/tool.ts'));
+  });
+
+  it('returns go for .go files', () => {
+    expect(getLanguageExtension('/cmd/main.go')).toEqual(['go-ext']);
   });
 
   it('returns rust for .rs files', () => {

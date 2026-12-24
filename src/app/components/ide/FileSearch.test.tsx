@@ -41,6 +41,21 @@ describe('FileSearch', () => {
     expect(screen.getByPlaceholderText(/search files/i)).toBeInTheDocument();
   });
 
+  it('says to a screen reader which file the arrow keys are on', () => {
+    render(<FileSearch {...defaultProps} />);
+    const field = screen.getByRole('combobox', { name: 'Search files everywhere...' });
+    const selected = () => screen.getByRole('option', { selected: true });
+
+    expect(field).toHaveAttribute('aria-controls', screen.getByRole('listbox').id);
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+    expect(selected()).toHaveTextContent('a.ts');
+    expect(field).toHaveAttribute('aria-activedescendant', selected().id);
+
+    fireEvent.keyDown(field, { key: 'ArrowDown' });
+    expect(selected()).toHaveTextContent('b.ts');
+    expect(field).toHaveAttribute('aria-activedescendant', selected().id);
+  });
+
   it('skips fuzzysort when closed even if files update with an existing query', () => {
     const spy = vi.spyOn(fuzzysort, 'go');
     const { rerender } = render(<FileSearch {...defaultProps} />);

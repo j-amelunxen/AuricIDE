@@ -834,6 +834,38 @@ textarea:focus-visible,
   line-height: 1.5;
 }
 
+/* A rendering shown in place of its Markdown source (CodeMirror) */
+.cm-rendered-block {
+  position: relative;
+  /* Keeps the rendering's own margin inside, so the offsets below start at the block's edge. */
+  display: flow-root;
+}
+
+.cm-rendered-block-edit {
+  position: absolute;
+  /* Centred in the table's header row: table margin, border, then half the spare height. */
+  inset-block-start: calc(0.5rem + 1px + 5px);
+  inset-inline-end: 0.375rem;
+  z-index: 1;
+  /* Quiet at rest, but there: without it nothing says that the block can be edited. */
+  opacity: 0.8;
+}
+
+.cm-rendered-block:hover .cm-rendered-block-edit,
+.cm-rendered-block-edit:focus-visible {
+  opacity: 1;
+}
+
+/* The diagram's zoom buttons sit in the same corner; Edit takes the last place in their row. */
+.cm-rendered-block:has(.cm-mermaid-zoom) .cm-rendered-block-edit {
+  inset-block-start: calc(8px + 12px + 1px);
+  inset-inline-end: calc(12px + 1px);
+}
+
+.cm-rendered-block .cm-mermaid-zoom {
+  padding-inline-end: 3.25rem;
+}
+
 /* Inline Mermaid Widget (CodeMirror) */
 .cm-mermaid-widget {
   margin: 8px 0;
@@ -1019,4 +1051,70 @@ textarea:focus-visible,
 }
 .git-graph-head-pulse {
   animation: git-graph-head-pulse 900ms ease-out 1;
+}
+
+/* ─── Auric Atlas ───
+   The map's lines are quieter than the accent lines of the other graphs: the
+   boxes carry the colour. The open file's line is a little stronger, a
+   document's is dashed in its own colour. */
+.atlas-map .react-flow__edge.atlas-edge .react-flow__edge-path {
+  stroke: rgba(255, 255, 255, 0.2) !important;
+  stroke-width: 1.25;
+}
+
+.atlas-map .react-flow__edge.atlas-edge--current .react-flow__edge-path {
+  stroke: rgba(255, 255, 255, 0.5) !important;
+}
+
+.atlas-map .react-flow__edge.atlas-edge--document .react-flow__edge-path {
+  stroke: rgba(var(--git-modified-rgb), 0.5) !important;
+  stroke-dasharray: 4 4;
+}
+
+.atlas-map .react-flow__edge.atlas-edge--more .react-flow__edge-path {
+  stroke-dasharray: 2 5;
+}
+
+/* A thin line under the header while a map is on its way. It lies over the
+   map, so nothing moves, and waits a moment so a fast answer shows nothing. */
+.atlas-loading {
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 10;
+  height: 2px;
+  overflow: hidden;
+  opacity: 0;
+  animation: atlas-loading-in 120ms ease-out 180ms forwards;
+}
+
+.atlas-loading::before {
+  content: '';
+  position: absolute;
+  inset: 0 60% 0 0;
+  background: rgba(var(--primary-rgb), 0.8);
+  animation: atlas-loading-run 1.1s ease-in-out infinite;
+}
+
+@keyframes atlas-loading-in {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes atlas-loading-run {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* No travelling bar: the line is there, at rest, for as long as it loads. */
+  .atlas-loading::before {
+    inset: 0;
+    animation: none;
+    opacity: 0.6;
+  }
 }

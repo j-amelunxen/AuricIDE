@@ -1,7 +1,10 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useId, useMemo } from 'react';
+import { utf16Column } from '@/lib/codeNavigation/positions';
+import type { FileLocation } from '@/lib/ide/types';
 import { searchInFiles, type SearchMatch } from '@/lib/tauri/search';
+import { LocationList, locationRowId, useLocationListKeys } from './LocationList';
 import { SearchPaletteModal } from './SearchPaletteModal';
 
 /** Long enough to collapse a typing burst without feeling laggy. */
@@ -11,7 +14,7 @@ interface FindInFilesModalProps {
   isOpen: boolean;
   onClose: () => void;
   rootPath: string | null;
-  onNavigate: (path: string, line: number) => void;
+  onNavigate: (location: FileLocation) => void;
 }
 
 export function FindInFilesModal({ isOpen, onClose, rootPath, onNavigate }: FindInFilesModalProps) {
@@ -21,7 +24,6 @@ export function FindInFilesModal({ isOpen, onClose, rootPath, onNavigate }: Find
   // The query `results` was fetched for. Comparing it to the live `query`
   // derives the loading flag instead of tracking it as its own state.
   const [resultsQuery, setResultsQuery] = useState('');
-  const [selectedIndex, setSelectedIndex] = useState(0);
 
   const loading = query !== '' && query !== resultsQuery;
 
@@ -34,7 +36,6 @@ export function FindInFilesModal({ isOpen, onClose, rootPath, onNavigate }: Find
           if (cancelled) return;
           setResults(matches);
           setResultsQuery(query);
-          setSelectedIndex(0);
         })
         .catch(() => {
           if (cancelled) return;
@@ -48,39 +49,32 @@ export function FindInFilesModal({ isOpen, onClose, rootPath, onNavigate }: Find
     };
   }, [isOpen, query, caseSensitive, rootPath]);
 
-  const groups = useMemo(() => {
-    const byFile = new Map<string, SearchMatch[]>();
-    for (const match of results) {
-      const list = byFile.get(match.path) ?? [];
-      list.push(match);
-      byFile.set(match.path, list);
-    }
-    return Array.from(byFile.entries());
-  }, [results]);
+  // The search counts columns in characters; from here on every position is
+  // in the editor's UTF-16 units, so the jump can select the match.
+  const locations = useMemo(
+    () =>
+      results.map((match) => ({
+        path: match.path,
+        line: match.line,
+        column: utf16Column(match.lineText, match.column),
+        length: resultsQuery.length,
+        lineText: match.lineText,
+      })),
+    [results, resultsQuery]
+  );
+
+  const navigate = (location: FileLocation) => {
+    onNavigate(location);
+    onClose();
+  };
+  const { selectedIndex, handleKeyDown } = useLocationListKeys(locations, navigate);
+  const listId = useId();
 
   if (!isOpen || !rootPath) return null;
 
-  const navigate = (match: SearchMatch) => {
-    onNavigate(match.path, match.line);
-    onClose();
-  };
+  const listed = query !== '' && !loading && locations.length > 0;
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      if (results.length > 0) setSelectedIndex((prev) => (prev + 1) % results.length);
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      if (results.length > 0)
-        setSelectedIndex((prev) => (prev - 1 + results.length) % results.length);
-    } else if (e.key === 'Enter' && results[selectedIndex]) {
-      e.preventDefault();
-      navigate(results[selectedIndex]);
-    }
-  };
-
-  const fileCount = groups.length;
-  let rowIndex = -1;
+  const fileCount = new Set(results.map((match) => match.path)).size;
 
   return (
     <SearchPaletteModal
@@ -92,6 +86,8 @@ export function FindInFilesModal({ isOpen, onClose, rootPath, onNavigate }: Find
       query={query}
       onQueryChange={setQuery}
       onKeyDown={handleKeyDown}
+      listboxId={listId}
+      activeDescendant={listed ? locationRowId(listId, selectedIndex) : undefined}
       headerExtra={
         <button
           type="button"
@@ -120,45 +116,14 @@ export function FindInFilesModal({ isOpen, onClose, rootPath, onNavigate }: Find
           No matches for &ldquo;<span className="text-foreground">{query}</span>&rdquo;
         </div>
       ) : (
-        groups.map(([path, matches]) => {
-          const rel = path.startsWith(`${rootPath}/`) ? path.slice(rootPath.length + 1) : path;
-          const parts = rel.split('/');
-          const fileName = parts.pop() || rel;
-          const dirPath = parts.join('/');
-
-          return (
-            <div key={path}>
-              <div className="flex items-baseline gap-2 px-4 pt-3 pb-1">
-                <span className="text-xs font-medium text-foreground truncate">{fileName}</span>
-                <span className="text-[10px] text-foreground-muted truncate opacity-60">
-                  {dirPath || '/'}
-                </span>
-              </div>
-              {matches.map((match) => {
-                rowIndex += 1;
-                const isSelected = rowIndex === selectedIndex;
-                return (
-                  <div
-                    key={`${match.path}:${match.line}:${match.column}`}
-                    onClick={() => navigate(match)}
-                    className={`flex items-center gap-3 px-4 py-1.5 cursor-pointer transition-colors ${
-                      isSelected
-                        ? 'bg-primary/10 border-l-2 border-primary'
-                        : 'hover:bg-white/5 border-l-2 border-transparent'
-                    }`}
-                  >
-                    <span className="w-10 shrink-0 text-right text-[10px] font-mono text-foreground-muted opacity-60">
-                      {match.line}
-                    </span>
-                    <span className="text-xs font-mono text-foreground-muted truncate">
-                      {match.lineText}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          );
-        })
+        <LocationList
+          label="Matches"
+          id={listId}
+          locations={locations}
+          rootPath={rootPath}
+          selectedIndex={selectedIndex}
+          onOpen={navigate}
+        />
       )}
     </SearchPaletteModal>
   );

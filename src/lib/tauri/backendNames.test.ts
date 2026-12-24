@@ -10,6 +10,7 @@ import { VIDEO_IMPORT_SETUP_PROGRESS_EVENT } from './videoImport';
 import { UI_PING_EVENT } from './uiWatchdog';
 import { MENU_CLOSE_TAB_EVENT, MENU_COMMAND_EVENT } from './appMenu';
 import { AGENT_STATUS_EVENT } from './agentEvents';
+import { CODE_INDEX_STATUS_EVENT } from './codeNavigation';
 import { TERMINAL_OUTPUT_EVENT_PREFIX } from './terminal';
 import { CREDENTIAL_NAMESPACES } from './appCredentials';
 import { PRIORITIES, TICKET_STATUSES } from '@/lib/pm/enums';
@@ -47,6 +48,7 @@ describe('names shared with the backend', () => {
       menuCommand: MENU_COMMAND_EVENT,
       menuCloseTab: MENU_CLOSE_TAB_EVENT,
       agentStatus: AGENT_STATUS_EVENT,
+      codeIndexStatus: CODE_INDEX_STATUS_EVENT,
     }).toEqual(names.events);
     expect(TERMINAL_OUTPUT_EVENT_PREFIX).toBe(names.terminalOutputEventPrefix);
   });
