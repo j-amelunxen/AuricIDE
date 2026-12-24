@@ -1,0 +1,293 @@
+{
+  "_doc": "Shared examples for the code navigation commands. Rust and TypeScript both test against this file. Offsets and columns count UTF-16 units; lines and columns are one-based. The code_atlas requests are illustrative: only their results are checked, as the shape both sides agree on.",
+  "source": {
+    "path": "/workspace/src/sum.ts",
+    "text": "// 🙂\nconst total = 1;\nfunction add(total: number) {\n  return total + 1;\n}\nconsole.log(total);\n"
+  },
+  "code_occurrences": [
+    {
+      "offset": 89,
+      "result": {
+        "ranges": [
+          {
+            "from": 12,
+            "to": 17
+          },
+          {
+            "from": 87,
+            "to": 92
+          }
+        ],
+        "declaration": {
+          "from": 12,
+          "to": 17
+        }
+      }
+    },
+    {
+      "offset": 64,
+      "result": {
+        "ranges": [
+          {
+            "from": 36,
+            "to": 41
+          },
+          {
+            "from": 62,
+            "to": 67
+          }
+        ],
+        "declaration": {
+          "from": 36,
+          "to": 41
+        }
+      }
+    },
+    {
+      "offset": 56,
+      "result": null
+    }
+  ],
+  "code_declarations": [
+    {
+      "offset": 89,
+      "result": [
+        {
+          "path": "/workspace/src/sum.ts",
+          "line": 2,
+          "column": 7,
+          "length": 5,
+          "lineText": "const total = 1;"
+        }
+      ]
+    },
+    {
+      "offset": 64,
+      "result": [
+        {
+          "path": "/workspace/src/sum.ts",
+          "line": 3,
+          "column": 14,
+          "length": 5,
+          "lineText": "function add(total: number) {"
+        }
+      ]
+    }
+  ],
+  "code_usages": [
+    {
+      "offset": 13,
+      "result": {
+        "locations": [
+          {
+            "path": "/workspace/src/sum.ts",
+            "line": 6,
+            "column": 13,
+            "length": 5,
+            "lineText": "console.log(total);"
+          }
+        ]
+      }
+    },
+    {
+      "offset": 37,
+      "result": {
+        "locations": [
+          {
+            "path": "/workspace/src/sum.ts",
+            "line": 4,
+            "column": 10,
+            "length": 5,
+            "lineText": "  return total + 1;"
+          }
+        ]
+      }
+    }
+  ],
+  "code_index_status": [
+    {
+      "projectRoot": "/workspace",
+      "state": "idle",
+      "indexed": 0,
+      "total": 0
+    },
+    {
+      "projectRoot": "/workspace",
+      "state": "scanning",
+      "indexed": 120,
+      "total": 480
+    },
+    {
+      "projectRoot": "/workspace",
+      "state": "ready",
+      "indexed": 480,
+      "total": 480
+    }
+  ],
+  "candidate_location": {
+    "path": "/workspace/src/client.ts",
+    "line": 4,
+    "column": 3,
+    "length": 4,
+    "lineText": "  send(message: string) {",
+    "candidate": true
+  },
+  "code_atlas": [
+    {
+      "request": {
+        "projectRoot": "/workspace",
+        "path": "/workspace/src/ui/Toolbar.tsx",
+        "offset": 0
+      },
+      "result": {
+        "symbol": {
+          "name": "StatusIcon",
+          "kind": "function"
+        },
+        "declaration": {
+          "path": "/workspace/src/ui/StatusIcon.tsx",
+          "line": 3,
+          "column": 17,
+          "length": 10,
+          "lineText": "export function StatusIcon({ name }: StatusIconProps) {"
+        },
+        "usedBy": [
+          {
+            "path": "/workspace/src/ui/Sidebar.tsx",
+            "locations": [
+              {
+                "path": "/workspace/src/ui/Sidebar.tsx",
+                "line": 12,
+                "column": 10,
+                "length": 10,
+                "lineText": "        <StatusIcon name=\"folder\" />"
+              }
+            ]
+          },
+          {
+            "path": "/workspace/src/ui/Toolbar.tsx",
+            "locations": [
+              {
+                "path": "/workspace/src/ui/Toolbar.tsx",
+                "line": 8,
+                "column": 8,
+                "length": 10,
+                "lineText": "      <StatusIcon name=\"save\" />"
+              },
+              {
+                "path": "/workspace/src/ui/Toolbar.tsx",
+                "line": 9,
+                "column": 8,
+                "length": 10,
+                "lineText": "      <StatusIcon name=\"open\" />"
+              }
+            ]
+          }
+        ],
+        "mentions": [
+          {
+            "path": "/workspace/docs/components.md",
+            "locations": [
+              {
+                "path": "/workspace/docs/components.md",
+                "line": 14,
+                "column": 4,
+                "length": 10,
+                "lineText": "- `StatusIcon` draws one icon from the shared set."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "projectRoot": "/workspace",
+        "path": "/workspace/src/ui/Toolbar.tsx",
+        "offset": 0
+      },
+      "result": {
+        "symbol": {
+          "name": "StatusIcon",
+          "kind": "function"
+        },
+        "declaration": {
+          "path": "/workspace/src/ui/StatusIcon.tsx",
+          "line": 3,
+          "column": 17,
+          "length": 10,
+          "lineText": "export function StatusIcon({ name }: StatusIconProps) {"
+        },
+        "usedBy": [
+          {
+            "path": "/workspace/src/ui/Sidebar.tsx",
+            "locations": [
+              {
+                "path": "/workspace/src/ui/Sidebar.tsx",
+                "line": 12,
+                "column": 10,
+                "length": 10,
+                "lineText": "        <StatusIcon name=\"folder\" />"
+              }
+            ]
+          },
+          {
+            "path": "/workspace/src/ui/Toolbar.tsx",
+            "locations": [
+              {
+                "path": "/workspace/src/ui/Toolbar.tsx",
+                "line": 8,
+                "column": 8,
+                "length": 10,
+                "lineText": "      <StatusIcon name=\"save\" />"
+              },
+              {
+                "path": "/workspace/src/ui/Toolbar.tsx",
+                "line": 9,
+                "column": 8,
+                "length": 10,
+                "lineText": "      <StatusIcon name=\"open\" />"
+              }
+            ]
+          }
+        ],
+        "mentions": [
+          {
+            "path": "/workspace/docs/components.md",
+            "locations": [
+              {
+                "path": "/workspace/docs/components.md",
+                "line": 14,
+                "column": 4,
+                "length": 10,
+                "lineText": "- `StatusIcon` draws one icon from the shared set."
+              }
+            ]
+          }
+        ],
+        "truncated": true
+      }
+    },
+    {
+      "request": {
+        "projectRoot": "/workspace",
+        "path": "/workspace/src/ui/Toolbar.tsx",
+        "offset": 4
+      },
+      "result": null
+    }
+  ],
+  "truncated_usages": {
+    "locations": [
+      {
+        "path": "/workspace/src/client.ts",
+        "line": 4,
+        "column": 3,
+        "length": 4,
+        "lineText": "  send(message: string) {",
+        "candidate": true
+      }
+    ],
+    "truncated": true
+  }
+}

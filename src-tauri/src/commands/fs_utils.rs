@@ -126,8 +126,13 @@ pub fn file_modified_at_ms(entry: &walkdir::DirEntry) -> Option<i64> {
 }
 
 pub fn skip_recent_walk_dir(entry: &walkdir::DirEntry) -> bool {
-    let name = entry.file_name().to_string_lossy();
-    name.ends_with(".auric-wt") || GENERATED_DIRS.contains(&name.as_ref())
+    is_generated_dir(&entry.file_name().to_string_lossy())
+}
+
+/// A folder of generated files or a checkout that copies the project, by its
+/// name: nothing in it is worth dating or indexing.
+pub fn is_generated_dir(name: &str) -> bool {
+    name.ends_with(".auric-wt") || GENERATED_DIRS.contains(&name)
 }
 
 /// Every file under `root` with its birth time, one at a time, pruned exactly

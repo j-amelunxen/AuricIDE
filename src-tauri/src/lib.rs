@@ -12,6 +12,7 @@ mod backend_names_tests;
 mod capability_tokens;
 mod cc_usage;
 mod clipboard;
+mod code_index;
 pub mod commands;
 mod connectors;
 mod control_socket;
@@ -349,6 +350,7 @@ pub fn run() {
             watchers: Mutex::new(HashMap::new()),
         })
         .manage(agents::pty::TerminalState::default())
+        .manage(code_index::open_projects::CodeIndexState::default())
         .invoke_handler(tauri::generate_handler![
             control_socket::control_respond,
             control_socket::control_ready,
@@ -573,6 +575,13 @@ pub fn run() {
             video_import::video_import_preflight,
             machine::machine_dependencies,
             formatter::format_document,
+            code_index::commands::code_languages,
+            code_index::commands::code_occurrences,
+            code_index::commands::code_declarations,
+            code_index::commands::code_usages,
+            code_index::commands::code_atlas,
+            code_index::commands::code_index_open,
+            code_index::commands::code_index_status,
             video_import::video_import_install_local,
             video_import::video_import_save_process,
             video_import::video_import_clear

@@ -62,6 +62,10 @@ fn event_names_match_the_frontend() {
         crate::video_import::installer::SETUP_PROGRESS_EVENT
     );
     assert_eq!(events["uiPing"], crate::ui_watchdog::PING_EVENT);
+    assert_eq!(
+        events["codeIndexStatus"],
+        crate::code_index::commands::STATUS_EVENT
+    );
     assert_eq!(events["menuCommand"], crate::MENU_COMMAND_EVENT);
     assert_eq!(events["menuCloseTab"], crate::MENU_CLOSE_TAB_EVENT);
     assert_eq!(

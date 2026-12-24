@@ -1,0 +1,7 @@
+{
+  // The aliases live in the base file.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "strict": true
+  }
+}

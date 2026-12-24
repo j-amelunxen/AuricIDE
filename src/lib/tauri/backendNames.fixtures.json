@@ -18,7 +18,8 @@
     "uiPing": "ui-ping",
     "menuCommand": "menu:command",
     "menuCloseTab": "menu:close-tab",
-    "agentStatus": "agent-status"
+    "agentStatus": "agent-status",
+    "codeIndexStatus": "code-index-status"
   },
   "terminalOutputEventPrefix": "terminal-out-",
   "ticketStatuses": [

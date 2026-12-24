@@ -104,7 +104,10 @@ fn run_batcher(rx: Receiver<RawFileEvent>, app: tauri::AppHandle, recent: Arc<Re
                 recent.note_file(&event.path, created);
             }
         }
+        let changed = batch.iter().map(|event| event.path.clone()).collect();
         let _ = app.emit(FILE_EVENTS_EVENT, batch);
+        // The same batch keeps the code index of the project current.
+        crate::code_index::commands::files_changed(&app, changed);
     }
 }
 
