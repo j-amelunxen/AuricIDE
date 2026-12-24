@@ -338,8 +338,8 @@ impl Jobs {
             .jobs
             .iter()
             .rev()
-            .filter(|job| project.map_or(true, |p| job.project == p))
-            .filter(|job| status.map_or(true, |s| job.status == s))
+            .filter(|job| project.is_none_or(|p| job.project == p))
+            .filter(|job| status.is_none_or(|s| job.status == s))
             .take(limit)
             .cloned()
             .collect()
@@ -412,7 +412,7 @@ pub fn check_quota(
 fn next_slot_at(jobs: &[JobRecord], project: Option<&str>, now: u64) -> Option<u64> {
     jobs.iter()
         .filter(|job| in_window(job, now))
-        .filter(|job| project.map_or(true, |p| job.project == p))
+        .filter(|job| project.is_none_or(|p| job.project == p))
         .map(|job| job.created_at + WINDOW_MS)
         .min()
 }

@@ -858,7 +858,7 @@ pub fn visible_projects(
                     rules
                         .providers
                         .as_ref()
-                        .map_or(true, |listed| listed.contains(id))
+                        .is_none_or(|listed| listed.contains(id))
                 })
                 .filter(|(id, _)| is_provider_allowed(id, &project))
                 .filter(|(id, _)| !effective_mode(rules, modes, id).1)

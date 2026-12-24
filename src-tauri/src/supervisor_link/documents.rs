@@ -824,7 +824,7 @@ fn project_documents(
     config
         .document_types
         .iter()
-        .filter(|t| type_name.map_or(true, |name| t.name == name))
+        .filter(|t| type_name.is_none_or(|name| t.name == name))
         .flat_map(|document_type| {
             let index = read_index(root, document_type);
             type_ids(root, document_type)

@@ -66,7 +66,9 @@ pub fn decode_webkit_value(value: &[u8]) -> String {
             0
         };
         let units: Vec<u16> = value[offset..]
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
             .collect();
         String::from_utf16_lossy(&units)

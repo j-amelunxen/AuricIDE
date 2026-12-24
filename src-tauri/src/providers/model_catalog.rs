@@ -103,7 +103,7 @@ fn resolve_models_with(
     let cache_path = cache_dir.map(|dir| dir.join(format!("{provider_id}.json")));
     if let Some(path) = cache_path.as_ref() {
         if let Some(cached) = read_fresh_cache(path, discovery.cache_seconds)
-            .filter(|cached| source_mtime.map_or(true, |mtime| cached.fetched_at_unix >= mtime))
+            .filter(|cached| source_mtime.is_none_or(|mtime| cached.fetched_at_unix >= mtime))
         {
             return merge_catalog(static_models, &cached.models, provider_id);
         }

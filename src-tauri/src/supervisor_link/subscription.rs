@@ -201,7 +201,7 @@ impl Subscription {
                 let empty = chunk
                     .get("text")
                     .and_then(Value::as_str)
-                    .map_or(true, str::is_empty);
+                    .is_none_or(str::is_empty);
                 if !empty {
                     events.push(("agent.output", chunk));
                 }

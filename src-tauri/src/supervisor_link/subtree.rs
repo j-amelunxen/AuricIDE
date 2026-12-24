@@ -86,7 +86,7 @@ impl Coverage {
     pub fn covers_agent(&self, agent_id: &str) -> bool {
         self.agents
             .as_ref()
-            .map_or(true, |covered| covered.contains(agent_id))
+            .is_none_or(|covered| covered.contains(agent_id))
     }
 
     pub fn covers_job(&self, requested_by: Option<&RequestedBy>) -> bool {

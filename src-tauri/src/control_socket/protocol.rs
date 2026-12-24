@@ -538,7 +538,7 @@ fn normalise_params(request: Request) -> Result<Request, String> {
             params.project_path = None;
             Ok(Request::Spawn(params))
         }
-        Request::Spawn(params) if params.project_path.as_deref().map_or(true, blank) => {
+        Request::Spawn(params) if params.project_path.as_deref().is_none_or(blank) => {
             Err(WORKER_PROJECT_PATH_MESSAGE.into())
         }
         Request::Spawn(mut params) => {

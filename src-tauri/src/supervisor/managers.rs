@@ -408,7 +408,7 @@ fn promotion_key(registry: &Registry, live: &[AgentInfo], run: &Path, name: &str
         .collect();
     let holder = run_dir_holder(live, run);
     let keys_elsewhere = live.iter().filter(|agent| {
-        is_live_supervisor(agent) && holder.map_or(true, |holder| holder.id != agent.id)
+        is_live_supervisor(agent) && holder.is_none_or(|holder| holder.id != agent.id)
     });
     let elsewhere: Vec<&String> = keys_elsewhere
         .filter_map(|agent| agent.supervisor_key.as_ref())

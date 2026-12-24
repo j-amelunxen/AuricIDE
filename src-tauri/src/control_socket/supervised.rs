@@ -388,7 +388,7 @@ impl Dispatcher {
                     .unwrap_or_else(|| unlisted_entry(&project.path, &agents));
                 (entry, project)
             })
-            .filter(|(entry, _)| wanted.map_or(true, |wanted| names_project(entry, wanted)))
+            .filter(|(entry, _)| wanted.is_none_or(|wanted| names_project(entry, wanted)))
             .collect();
         if let Some(wanted) = wanted {
             if entries.is_empty() {

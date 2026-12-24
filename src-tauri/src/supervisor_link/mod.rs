@@ -307,7 +307,7 @@ impl Link {
                         params
                             .roles
                             .as_ref()
-                            .map_or(true, |roles| roles.contains(&agent.summary.info.role))
+                            .is_none_or(|roles| roles.contains(&agent.summary.info.role))
                     })
                     .collect();
                 to_value(json!({ "agents": agents }))

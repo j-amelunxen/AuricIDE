@@ -287,7 +287,7 @@ fn detect_quota_line(ctx: &DetectionContext<'_>, provider: &str, line: &str) -> 
     let lower = line.to_ascii_lowercase();
 
     let rule = QUOTA_RULES.iter().find(|r| {
-        let provider_ok = r.providers.map_or(true, |list| list.contains(&provider));
+        let provider_ok = r.providers.is_none_or(|list| list.contains(&provider));
         provider_ok && lower.contains(r.needle)
     })?;
 
